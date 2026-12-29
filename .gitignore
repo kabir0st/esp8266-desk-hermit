@@ -1,1 +1,3 @@
 .pio
+src/page.h
+__pycache__

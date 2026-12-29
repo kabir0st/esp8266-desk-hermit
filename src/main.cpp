@@ -1,126 +1,114 @@
-#include <LovyanGFX.hpp>
+#ifndef SCREENS
+#include <Arduino.h>
+#include <ESP8266WiFi.h>
+#include <LittleFS.h>
+#include <WiFiManager.h>
 
-class LGFX : public lgfx::LGFX_Device
-{
-  lgfx::Panel_ST7789 _panel;
-  lgfx::Bus_SPI _bus;
+#include "config.h"
+#include "history.h"
+#include "pomodoro.h"
+#include "settings.h"
+#include "util.h"
+#include "views.h"
+#include "web.h"
 
-public:
-  LGFX()
-  {
-    auto bus_cfg = _bus.config();
+static Pomodoro timer;
+static uint32_t addressUntil;
 
-    bus_cfg.pin_sclk = D5;
-    bus_cfg.pin_mosi = D7;
-    bus_cfg.pin_miso = -1;
-    bus_cfg.pin_dc   = D3;
+static void connectWifi() {
+  // A new password each time, only shown on the screen.
+  static char password[9];
+  snprintf(password, sizeof password, "%08u", (unsigned)(RANDOM_REG32 % 100000000u));
 
-    bus_cfg.freq_write = 40000000;
-
-    _bus.config(bus_cfg);
-    _panel.setBus(&_bus);
-
-
-    auto panel_cfg = _panel.config();
-
-    panel_cfg.pin_cs  = D8;
-    panel_cfg.pin_rst = D0;
-
-    panel_cfg.panel_width  = 240;
-    panel_cfg.panel_height = 320;
-
-    panel_cfg.invert = false;
-
-    _panel.config(panel_cfg);
-
-    setPanel(&_panel);
-  }
-};
-
-LGFX lcd;
-
-
-// animation
-int bar = 0;
-int speed = 2;
-
-unsigned long fpsTimer;
-int frames = 0;
-int fps = 0;
-
-
-void drawStaticUI()
-{
-  lcd.fillScreen(TFT_BLACK);
-
-  lcd.setTextColor(TFT_WHITE);
-  lcd.setTextSize(2);
-
-  lcd.fillRoundRect(10,10,220,45,8,TFT_BLUE);
-
-  lcd.setCursor(35,25);
-  lcd.print("ESP8266 TFT");
-
-
-  // gauge
-  lcd.drawCircle(120,130,70,TFT_WHITE);
-  lcd.drawCircle(120,130,65,TFT_WHITE);
-
-
-  lcd.setCursor(70,220);
-  lcd.print("STATUS");
-
-
-  lcd.drawRect(20,260,200,25,TFT_WHITE);
-
+  WiFiManager wm;
+  wm.setDebugOutput(false);
+  wm.setHostname(HOSTNAME);
+  wm.setConnectTimeout(30);
+  wm.setConfigPortalTimeout(300);
+  wm.setAPCallback([](WiFiManager*) {
+    Serial.println("No Wi-Fi yet. Setup network: " SETUP_WIFI);
+    viewsWifiSetup(SETUP_WIFI, password);
+  });
+  viewsMessage("Connecting to Wi-Fi...");
+  // Try again from the start after five minutes, in case the router was only restarting.
+  if (!wm.autoConnect(SETUP_WIFI, password)) ESP.restart();
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
 }
 
+void setup() {
+  Serial.begin(115200);
+  Serial.println();
+  if (!LittleFS.begin()) Serial.println("Storage could not be opened");
+  settingsBegin();
+  historyBegin();
+  for (int i = 0; i < 3; i++) timer.minutes[i] = settings.minutes[i];
 
-void setup()
-{
   lcd.init();
-  lcd.setRotation(0);
+  lcd.setRotation(settings.flip ? 3 : 1);
+  connectWifi();
+  configTime(TIMEZONE, "pool.ntp.org", "time.google.com");
+  webBegin(timer);
 
-  drawStaticUI();
-
-  fpsTimer = millis();
+  String ip = WiFi.localIP().toString();
+  Serial.printf("Ready at http://" HOSTNAME ".local or http://%s, %u bytes free\n", ip.c_str(), ESP.getFreeHeap());
+  viewsMessage("Open on your computer", "http://" HOSTNAME ".local", ("or http://" + ip).c_str());
+  addressUntil = millis() + 8000;
 }
 
-
-void loop()
-{
-  // erase old bar
-  lcd.fillRect(23,263,194,19,TFT_BLACK);
-
-
-  bar += speed;
-
-  if(bar >= 190 || bar <= 0)
-    speed = -speed;
-
-
-  lcd.fillRect(23,263,bar,19,TFT_GREEN);
-
-
-  // FPS
-  frames++;
-
-  if(millis()-fpsTimer >= 1000)
-  {
-    fps = frames;
-    frames = 0;
-    fpsTimer = millis();
-
-
-    lcd.fillRect(0,295,120,25,TFT_BLACK);
-
-    lcd.setCursor(5,300);
-    lcd.setTextColor(TFT_WHITE);
-    lcd.setTextSize(2);
-
-    lcd.print("FPS:");
-    lcd.print(fps);
-
-    Serial.println(fps);
+static void finishSession(const FocusSession& s) {
+  uint32_t start = time(nullptr) - (millis() - s.startedMs) / 1000;
+  if (!historyAdd(start, s.minutes, settings.task.c_str())) {
+    saveFailed = true;
+    Serial.println("Could not save a finished session");
   }
 }
+
+static void drawScreen() {
+  static uint32_t last = 0;
+  static bool flipped = settings.flip;
+  static int day = -1;
+  uint32_t ms = millis();
+  if (ms - last < 50) return;
+  last = ms;
+
+  // Keep the address up for a moment, unless the timer is already in use.
+  if (addressUntil) {
+    if ((int32_t)(ms - addressUntil) < 0 && timer.run() == READY) return;
+    addressUntil = 0;
+  }
+  if (flipped != settings.flip) {
+    flipped = settings.flip;
+    lcd.setRotation(flipped ? 3 : 1);
+    viewsClear();
+  }
+
+  Frame f;
+  time_t now = time(nullptr);
+  f.timeKnown = timeKnown(now);
+  f.now = *localtime(&now);
+  if (f.timeKnown && f.now.tm_yday != day) {
+    if (day >= 0) timer.newDay();
+    day = f.now.tm_yday;
+    historyRollover(now);
+  }
+  f.phase = timer.phase();
+  f.run = timer.run();
+  f.left = timer.left(ms);
+  f.total = timer.total();
+  f.done = timer.done();
+  f.task = settings.task.c_str();
+  f.week = historyWeek();
+  viewsDraw((View)settings.view, f);
+}
+
+void loop() {
+  webLoop();
+  FocusSession s;
+  if (timer.tick(millis(), s)) finishSession(s);
+  settingsLoop();
+  drawScreen();
+  delay(1);
+}
+#endif

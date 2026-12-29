@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Focus tracker</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0e0f12;--panel:#1a1c21;--line:#343943;--bar:#7d828d;--ink:#f2f0ea;--muted:#a0a4ad;--focus:#e2632f;--break:#3987e5;--accent:var(--focus);color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,"Liberation Sans",Arial,sans-serif;padding:20px 20px 40px;max-width:480px;margin:auto}
+h2{font-size:15px;font-weight:600;margin:26px 0 10px}
+button,input{font:inherit;color:inherit}
+button{border:0;cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:default;opacity:.45}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.note{background:var(--panel);border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:15px}
+.note button{display:block;margin-top:8px;background:none;padding:4px 0;text-decoration:underline}
+.top{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.top small{font-size:15px;font-weight:400;color:var(--muted)}
+.time{font-size:104px;font-weight:700;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums;text-align:center;margin:22px 0 20px}
+.paused .time{color:var(--muted)}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:5px;background:var(--accent)}
+.paused .bar i{background:var(--bar)}
+.act{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:20px}
+.act button{height:54px;border-radius:12px;background:var(--panel);font-weight:600}
+.act .main{background:var(--accent);color:#0e0f12}
+.views{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.views button{background:none;padding:0;font-size:14px;color:var(--muted)}
+.views svg{display:block;width:100%;height:auto;border-radius:8px;background:var(--panel);margin-bottom:6px;border:2px solid transparent}
+.views [aria-pressed=true]{color:var(--ink);font-weight:600}
+.views [aria-pressed=true] svg{border-color:var(--ink)}
+input[type=text]{width:100%;height:50px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px}
+.row{display:flex;align-items:center;justify-content:space-between;height:52px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.step{display:flex;align-items:center;gap:4px}
+.step button{width:44px;height:44px;border-radius:10px;background:var(--panel);font-size:20px;line-height:1}
+.step b{min-width:68px;text-align:center;font-variant-numeric:tabular-nums}
+.link{background:none;padding:8px 0;color:var(--muted);text-decoration:underline;font-size:15px}
+.link:hover{color:var(--ink)}
+.links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:20px}
+
+.weeknav{display:flex;align-items:center;gap:8px}
+.weeknav h1{font-size:20px;font-weight:600;flex:1;line-height:1.25}
+.weeknav h1 small{display:block;font-size:15px;font-weight:400;color:var(--muted)}
+.weeknav button{width:44px;height:44px;border-radius:10px;background:var(--panel);font-size:18px;line-height:1}
+.sum{font-size:44px;font-weight:700;line-height:1;margin:24px 0 4px;font-variant-numeric:tabular-nums}
+.sum+p{color:var(--muted)}
+.chart{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:24px 0 8px}
+.chart div{text-align:center;font-size:14px;color:var(--muted)}
+.chart .col{height:120px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border-bottom:1px solid var(--line);margin-bottom:6px;color:var(--ink);font-variant-numeric:tabular-nums}
+.chart i{display:block;width:min(100%,36px);background:var(--bar);border-radius:4px 4px 0 0;margin-top:4px}
+.chart .today{color:var(--ink);font-weight:600}
+.chart .today i{background:var(--focus)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:14px;font-weight:400;color:var(--muted);text-align:left;padding:4px 0}
+td{padding:9px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+th.n,td.n{text-align:right;white-space:nowrap;padding-left:16px;overflow-wrap:normal}
+td.t{color:var(--muted);white-space:nowrap;padding-right:16px;width:1%}
+.day td{border-top:0;padding:18px 0 6px;font-weight:600}
+.empty{color:var(--muted);margin:24px 0}
+@media(min-width:900px){
+ body{max-width:1040px;padding:40px 40px 60px;display:grid;grid-template-columns:380px 1fr;column-gap:72px;align-items:start}
+ #notes{grid-column:1/-1}
+}
+@media(max-width:899px){#history{border-top:1px solid var(--line);margin-top:32px;padding-top:28px}}
+</style>
+</head>
+<body>
+<div id="notes">
+<p class="note" id="offline" role="status" hidden>Can't reach the tracker. Trying again&hellip;</p>
+<p class="note" id="failed" role="status" hidden>The tracker could not save a finished session. Its storage may be full.</p>
+<p class="note" id="problem" role="alert" hidden></p>
+</div>
+
+<main id="timer">
+<div class="top"><span id="phase">Focus</span><small id="session"></small></div>
+<div class="time" id="time">--:--</div>
+<div class="bar"><i id="fill"></i></div>
+<div class="act"><button class="main" id="go" disabled>Start</button><button id="reset" disabled>Reset</button><button id="skip" disabled>Skip</button></div>
+
+<h2>Show on screen</h2>
+<div class="views" id="views">
+<button data-view="dashboard"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="7" y="14" width="16" height="6"/><rect x="30" y="11" width="27" height="10"/><rect x="30" y="25" width="27" height="2" fill="#e2632f"/><path d="M7 36h5v5H7zM15 36h5v5h-5zM23 36h5v5h-5zM39 36h5v5h-5zM47 36h5v5h-5z"/><rect x="31" y="34" width="6" height="9" fill="#f2f0ea"/></svg>Dashboard</button>
+<button data-view="focus"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="8" y="11" width="48" height="17"/><rect x="8" y="34" width="48" height="3" fill="#e2632f"/></svg>Focus</button>
+<button data-view="stats"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="7" y="10" width="14" height="6"/><path d="M29 9h18v4H29zM29 17h26v4H29zM29 25h14v4H29z"/><rect x="29" y="33" width="22" height="4" fill="#e2632f"/></svg>Stats</button>
+<button data-view="idle"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="10" y="13" width="44" height="15"/><rect x="20" y="33" width="24" height="3"/></svg>Clock</button>
+</div>
+
+<h2><label for="task">Working on</label></h2>
+<input type="text" id="task" maxlength="40" list="tasks" autocomplete="off" placeholder="What are you focusing on?">
+<datalist id="tasks"></datalist>
+
+<h2>Lengths</h2>
+<div id="lengths">
+<div class="row"><span>Focus</span><span class="step"><button data-len="0" data-dir="-1" aria-label="Shorter focus">&minus;</button><b></b><button data-len="0" data-dir="1" aria-label="Longer focus">+</button></span></div>
+<div class="row"><span>Break</span><span class="step"><button data-len="1" data-dir="-1" aria-label="Shorter break">&minus;</button><b></b><button data-len="1" data-dir="1" aria-label="Longer break">+</button></span></div>
+<div class="row"><span>Long break</span><span class="step"><button data-len="2" data-dir="-1" aria-label="Shorter long break">&minus;</button><b></b><button data-len="2" data-dir="1" aria-label="Longer long break">+</button></span></div>
+</div>
+<button class="link" id="flip">Turn the screen upside down</button>
+</main>
+
+<section id="history" aria-label="History">
+<div class="note" id="remote" hidden><span></span><button id="claim">Save history in this browser instead</button></div>
+<div id="log">
+<div class="weeknav"><h1 id="week"></h1><button id="prev" aria-label="Previous week">&lsaquo;</button><button id="next" aria-label="Next week">&rsaquo;</button></div>
+<p class="sum" id="sum"></p><p id="count"></p>
+<div class="chart" id="chart"></div>
+<p class="empty" id="empty">No finished focus sessions this week.</p>
+<div id="lists">
+<h2>Tasks</h2>
+<table><thead><tr><th>Task</th><th class="n">Sessions</th><th class="n">Time</th></tr></thead><tbody id="bytask"></tbody></table>
+<h2>Sessions</h2>
+<table><tbody id="byday"></tbody></table>
+</div>
+<div class="links"><button class="link" id="save">Download all as CSV</button><button class="link" id="load">Restore from CSV</button></div>
+<input type="file" id="file" accept=".csv,text/csv" hidden>
+</div>
+</section>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const KEY = 'focus.sessions', ME = 'focus.id';
+const NAMES = {focus: 'Focus', break: 'Break', long: 'Long break'};
+const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+
+let me = localStorage.getItem(ME);
+if (!me) {
+  me = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem(ME, me);
+}
+
+let st = null, seen = 0, week = 0, busy = false, timeout;
+
+// ---- History: [start in seconds, minutes, task], oldest first, in this browser's storage
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
+}
+
+// Adds sessions that are not there yet. Returns how many were new. Throws if storage is full.
+function add(list) {
+  const all = load(), known = new Set(all.map(s => s[0]));
+  const fresh = list.filter(s => !known.has(s[0]) && known.add(s[0]));
+  if (fresh.length) {
+    const text = JSON.stringify(all.concat(fresh).sort((a, b) => a[0] - b[0]));
+    localStorage.setItem(KEY, text);
+    if (localStorage.getItem(KEY) !== text) throw new Error('not saved');
+  }
+  return fresh.length;
+}
+
+function monday(offset) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7 + offset * 7);
+  return d;
+}
+const plus = (d, days) => { const e = new Date(d); e.setDate(e.getDate() + days); return e; };
+const two = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const hm = m => `${Math.floor(m / 60)}h${two(m % 60)}`;
+const between = (all, a, b) => all.filter(s => s[0] >= a / 1000 && s[0] < b / 1000);
+
+function totals(all, start) {
+  const minutes = Array(7).fill(0), sessions = Array(7).fill(0);
+  for (const s of between(all, start, plus(start, 7))) {
+    const d = (new Date(s[0] * 1000).getDay() + 6) % 7;
+    minutes[d] += s[1];
+    sessions[d]++;
+  }
+  return {minutes, sessions};
+}
+
+// ---- Talking to the tracker
+
+async function api(path, body) {
+  const control = new AbortController(), t = setTimeout(() => control.abort(), 6000);
+  try {
+    const r = await fetch(path, body
+      ? {method: 'POST', body: new URLSearchParams({me, ...body}), signal: control.signal}
+      : {signal: control.signal});
+    if (!r.ok) throw Object.assign(new Error(await r.text()), {refused: true});
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+function accept(s) { st = s; seen = performance.now(); render(); }
+
+async function send(path, body) {
+  try {
+    accept(await api(path, body));
+    problem('');
+  } catch (e) {
+    problem(e.refused ? e.message + '.' : "That didn't reach the tracker. Try again.");
+  }
+}
+
+function problem(text) { $('problem').textContent = text; $('problem').hidden = !text; }
+
+// Moves finished sessions from the tracker into this browser, then sends back the week's totals.
+async function sync() {
+  if (!st.owned && matchMedia('(pointer: fine)').matches) accept(await api('/api/owner', {host: location.host}));
+  if (!st.mine) return;
+  while (st.pending) {
+    const list = await api('/api/sessions?me=' + me);
+    if (!list.length) break;
+    try { add(list); } catch {
+      problem('This browser could not save your finished sessions. The tracker is keeping them for now.');
+      return;
+    }
+    accept(await api('/api/ack', {starts: list.map(s => s[0]).join()}));
+    renderHistory();
+  }
+  const start = monday(0);
+  if (st.pending || st.week.monday !== iso(start)) return;
+  const t = totals(load(), start);
+  if (t.minutes.join() !== st.week.minutes.join() || t.sessions.join() !== st.week.sessions.join())
+    accept(await api('/api/week', {monday: iso(start), minutes: t.minutes.join(), sessions: t.sessions.join()}));
+}
+
+async function poll() {
+  clearTimeout(timeout);
+  if (!busy) {
+    busy = true;
+    try {
+      accept(await api('/api/state?me=' + me));
+      $('offline').hidden = true;
+      await sync();
+    } catch (e) {
+      if (!e.refused) $('offline').hidden = false;
+    }
+    busy = false;
+  }
+  timeout = setTimeout(poll, 2000);
+}
+
+// ---- Drawing the page
+
+function left() {
+  return Math.max(0, st.run === 'running' ? st.left - (performance.now() - seen) : st.left);
+}
+
+function clock() {
+  if (!st) return;
+  const ms = left(), s = Math.ceil(ms / 1000), text = `${two(Math.floor(s / 60))}:${two(s % 60)}`;
+  $('time').textContent = text;
+  $('fill').style.width = (st.run === 'ready' ? 0 : 100 * (1 - ms / st.total)) + '%';
+  document.title = st.run === 'ready' ? 'Focus tracker' : `${text} ${st.run === 'paused' ? 'Paused' : NAMES[st.phase]}`;
+}
+
+function render() {
+  const first = st.phase === 'focus' && st.done === 0;
+  document.documentElement.style.setProperty('--accent', `var(--${st.phase === 'focus' ? 'focus' : 'break'})`);
+  $('timer').classList.toggle('paused', st.run === 'paused');
+  $('phase').textContent = NAMES[st.phase] + (st.run === 'paused' ? ', paused' : '');
+  $('session').textContent = st.phase === 'focus' ? `Session ${st.done + 1} of 4` : `${st.done} of 4 sessions done`;
+  $('go').textContent = {ready: 'Start', running: 'Pause', paused: 'Resume'}[st.run];
+  $('reset').textContent = st.run === 'ready' && !first ? 'Start over' : 'Reset';
+  $('go').disabled = $('skip').disabled = false;
+  $('reset').disabled = st.run === 'ready' && first;
+  for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.view === st.view);
+  document.querySelectorAll('#lengths b').forEach((b, i) => b.textContent = st.minutes[i] + ' min');
+  if (document.activeElement !== $('task')) $('task').value = st.task;
+  $('failed').hidden = !st.saveFailed;
+
+  const away = !st.mine;
+  $('remote').hidden = !away;
+  $('log').hidden = away && !load().length;
+  $('remote').firstChild.textContent = !st.owned
+    ? 'Open this page once on your computer to save history there.'
+    : `History is being saved in another browser, opened at ${st.ownerHost}. This page can still control the timer.`;
+  $('claim').textContent = st.owned ? 'Save history in this browser instead' : 'Save history in this browser';
+  clock();
+}
+
+function cells(row, ...items) {
+  for (const [text, cls] of items) {
+    const td = row.insertCell();
+    td.textContent = text;
+    if (cls) td.className = cls;
+  }
+}
+
+function renderHistory() {
+  const all = load(), start = monday(week), end = plus(start, 7), list = between(all, start, end);
+  const {minutes, sessions} = totals(all, start), sum = minutes.reduce((a, b) => a + b, 0);
+  const short = {day: 'numeric', month: 'short'}, last = plus(start, 6);
+  const range = `${start.toLocaleDateString('en-GB', short)} – ${last.toLocaleDateString('en-GB', {...short, year: 'numeric'})}`;
+  $('week').textContent = week === 0 ? 'This week' : week === -1 ? 'Last week' : `${-week} weeks ago`;
+  $('week').append(Object.assign(document.createElement('small'), {textContent: range}));
+  $('next').disabled = week >= 0;
+  $('prev').disabled = !all.length || all[0][0] >= start / 1000;
+  $('sum').textContent = hm(sum);
+  $('count').textContent = `${list.length} session${list.length === 1 ? '' : 's'}`;
+
+  const top = Math.max(60, ...minutes), today = iso(new Date());
+  $('chart').replaceChildren(...DAYS.map((name, i) => {
+    const day = document.createElement('div'), col = document.createElement('div'), bar = document.createElement('i');
+    col.className = 'col';
+    if (iso(plus(start, i)) === today) day.className = 'today';
+    if (minutes[i]) {
+      bar.style.height = Math.max(3, 92 * minutes[i] / top) + 'px';
+      col.append(hm(minutes[i]), bar);
+      day.title = `${sessions[i]} session${sessions[i] === 1 ? '' : 's'}`;
+    }
+    day.append(col, name);
+    return day;
+  }));
+
+  $('empty').hidden = !!list.length;
+  $('empty').textContent = week === 0 && !all.length
+    ? 'Finished focus sessions will appear here. They are saved in this browser.'
+    : 'No finished focus sessions this week.';
+  $('lists').hidden = !list.length;
+
+  const tasks = new Map();
+  for (const [, m, name] of list) {
+    const t = tasks.get(name) || [0, 0];
+    tasks.set(name, [t[0] + 1, t[1] + m]);
+  }
+  $('bytask').replaceChildren();
+  for (const [name, [n, m]] of [...tasks].sort((a, b) => b[1][1] - a[1][1]))
+    cells($('bytask').insertRow(), [name || 'No task name'], [n, 'n'], [hm(m), 'n']);
+
+  $('byday').replaceChildren();
+  let before = '';
+  for (const [s, m, name] of [...list].reverse()) {
+    const d = new Date(s * 1000), day = d.toLocaleDateString('en-GB', {weekday: 'long', ...short});
+    if (day !== before) {
+      const row = $('byday').insertRow(), td = row.insertCell();
+      row.className = 'day';
+      td.colSpan = 3;
+      td.textContent = before = day;
+    }
+    cells($('byday').insertRow(), [`${two(d.getHours())}:${two(d.getMinutes())}`, 't'],
+      [name || 'No task name'], [`${m} min`, 'n']);
+  }
+
+  const names = [...new Set(all.map(s => s[2]).reverse())].filter(Boolean).slice(0, 20);
+  $('tasks').replaceChildren(...names.map(n => Object.assign(document.createElement('option'), {value: n})));
+  $('save').disabled = !all.length;
+}
+
+// ---- Backup
+
+function csv() {
+  const rows = load().map(([s, m, t]) => {
+    const d = new Date(s * 1000);
+    return [iso(d), `${two(d.getHours())}:${two(d.getMinutes())}`, m, `"${t.replace(/"/g, '""')}"`, s].join();
+  });
+  return '\ufeff' + ['Date,Start,Minutes,Task,Unix time', ...rows].join('\r\n') + '\r\n';
+}
+
+function fromCsv(text) {
+  return text.split(/\r?\n/).map(line => {
+    const m = line.match(/^[\d-]+,[\d:]+,(\d+),(?:"((?:[^"]|"")*)"|([^,]*)),(\d+)\s*$/);
+    return m && [+m[4], +m[1], (m[2] ?? m[3]).replace(/""/g, '"')];
+  }).filter(s => s && s[0] > 1e9 && s[1] >= 1 && s[1] <= 90);
+}
+
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv()], {type: 'text/csv'}));
+  a.download = `focus-history-${iso(new Date())}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('load').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  const list = fromCsv(await file.text());
+  try {
+    if (!list.length) problem('That file has no sessions in it. Choose a CSV downloaded from this page.');
+    else { const n = add(list); problem(`Restored ${n} session${n === 1 ? '' : 's'}. ${list.length - n} already here.`); }
+  } catch { problem('This browser could not save the restored sessions. Its storage may be full.'); }
+  renderHistory();
+};
+
+// ---- Controls
+
+const act = action => send('/api/timer', {action, now: Math.floor(Date.now() / 1000)});
+$('go').onclick = () => act(st.run === 'running' ? 'pause' : 'start');
+$('reset').onclick = () => act('reset');
+$('skip').onclick = () => act('skip');
+$('views').onclick = e => { const b = e.target.closest('button'); if (b) send('/api/view', {view: b.dataset.view}); };
+$('lengths').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b || !st) return;
+  const i = +b.dataset.len, by = i === 1 ? 1 : 5, v = st.minutes[i];
+  const next = b.dataset.dir > 0 ? (Math.floor(v / by) + 1) * by : (Math.ceil(v / by) - 1) * by;
+  send('/api/settings', {[['focus', 'break', 'long'][i]]: Math.min(90, Math.max(1, next))});
+};
+$('task').onchange = () => send('/api/settings', {task: $('task').value});
+$('task').onkeydown = e => { if (e.key === 'Enter') $('task').blur(); };
+$('flip').onclick = () => { if (st) send('/api/settings', {flip: st.flip ? 0 : 1}); };
+$('claim').onclick = async () => { await send('/api/owner', {host: location.host}); poll(); };
+$('prev').onclick = () => { week--; renderHistory(); };
+$('next').onclick = () => { week++; renderHistory(); };
+
+addEventListener('storage', renderHistory);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderHistory(); poll(); } });
+setInterval(clock, 250);
+renderHistory();
+poll();
+</script>
+</body>
+</html>
