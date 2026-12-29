@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Focus tracker</title>
+<title>ESP8266 Desk Hermit</title>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#0e0f12;--panel:#1a1c21;--line:#343943;--bar:#7d828d;--ink:#f2f0ea;--muted:#a0a4ad;--focus:#e2632f;--break:#3987e5;--accent:var(--focus);color-scheme:dark}
@@ -256,7 +256,7 @@ function clock() {
   const ms = left(), s = Math.ceil(ms / 1000), text = `${two(Math.floor(s / 60))}:${two(s % 60)}`;
   $('time').textContent = text;
   $('fill').style.width = (st.run === 'ready' ? 0 : 100 * (1 - ms / st.total)) + '%';
-  document.title = st.run === 'ready' ? 'Focus tracker' : `${text} ${st.run === 'paused' ? 'Paused' : NAMES[st.phase]}`;
+  document.title = st.run === 'ready' ? 'ESP8266 Desk Hermit' : `${text} ${st.run === 'paused' ? 'Paused' : NAMES[st.phase]}`;
 }
 
 function render() {

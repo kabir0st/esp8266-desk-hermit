@@ -1,6 +1,6 @@
-# Focus Tracker
+# ESP8266 Desk Hermit
 
-A desk display for focused work, built on the ESP8266. It shows the time, the current week and a Pomodoro timer on a 320×240 colour screen, and is controlled from a web page on your local network.
+A small desk companion for focused work. It shows the time, the current week and a Pomodoro timer on a 320×240 colour screen, and is controlled from a web page on your local network.
 
 ![The tracker on a desk, showing the dashboard](images/PXL_20261229_155537976.MP.jpg)
 
