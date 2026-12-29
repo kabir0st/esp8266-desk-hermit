@@ -4,9 +4,8 @@
 
 using namespace lgfx::v1::fonts;
 
-// Same colours as design/render_mocks.py
-static const uint32_t BG = 0x0e0f12u, INK = 0xf2f0eau, MUTED = 0xa0a4adu, LINE = 0x2c3038u,
-                      TRACK = 0x343943u, GREY = 0x7d828du, FOCUS_COLOR = 0xe2632fu, BREAK_COLOR = 0x3987e5u;
+// Set by viewsBrightness()
+static uint32_t BG, INK, MUTED, LINE, TRACK, GREY, FOCUS_COLOR, BREAK_COLOR;
 
 static const char* const DAY2[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
 static const char* const DAY3[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
@@ -23,6 +22,26 @@ static uint8_t gen = 1;    // goes up when everything must be redrawn
 
 void viewsTarget(LovyanGFX* target, int t) { out = target; top = t; }
 void viewsClear() { shown = -1; }
+
+static uint32_t dim(uint32_t color, int percent) {
+  uint32_t out = 0;
+  for (int shift = 0; shift < 24; shift += 8) out |= ((color >> shift & 255) * percent + 50) / 100 << shift;
+  return out;
+}
+
+void viewsBrightness(uint8_t percent) {
+  // Same colours as design/render_mocks.py
+  BG = dim(0x0e0f12u, percent);
+  INK = dim(0xf2f0eau, percent);
+  MUTED = dim(0xa0a4adu, percent);
+  // Bars and lines are dimmed less than text, or they would blend into each other.
+  int less = percent + (100 - percent) / 5;
+  GREY = dim(0x7d828du, less);
+  FOCUS_COLOR = dim(0xe2632fu, less);
+  BREAK_COLOR = dim(0x3987e5u, less);
+  LINE = dim(0x2c3038u, less);
+  TRACK = dim(0x343943u, less);
+}
 
 // Remembers what was drawn, so the same content is not drawn twice.
 struct Memo {
@@ -70,7 +89,6 @@ struct Text {
 
 struct Bar {
   int16_t x, y, w, h, r;
-  uint32_t back;
   Memo memo;
 
   void show(int fill, uint32_t color) {
@@ -80,7 +98,7 @@ struct Bar {
     box.setColorDepth(2);
     if (!box.createSprite(w, h)) return;
     box.setPaletteColor(0, BG);
-    box.setPaletteColor(1, back);
+    box.setPaletteColor(1, TRACK);
     box.setPaletteColor(2, color);
     box.fillScreen(0);
     box.fillRoundRect(0, 0, w, h, r, 1);
@@ -167,7 +185,7 @@ static void dashboard(const Frame& f, bool fresh) {
   static Text clock(6, 90, 128, 35, 2, CENTER), date(6, 116, 128, 14, 5, CENTER);
   static Header header(156, 308);
   static Text timer(155, 95, 154, 45, 2, CENTER);
-  static Bar bar{156, 114, 152, 8, 4, TRACK, {}};
+  static Bar bar{156, 114, 152, 8, 4, {}};
   static Text state(156, 144, 74, 14, 5, LEFT), total(230, 144, 78, 14, 5, RIGHT);
   static Memo weekMemo;
   char s[24];
@@ -227,7 +245,7 @@ static String fit(const char* text, const lgfx::IFont& font, int width) {
 static void focusView(const Frame& f) {
   static Header header(16, 304);
   static Text timer(14, 140, 292, 82, 2, CENTER);
-  static Bar bar{16, 168, 288, 12, 6, TRACK, {}};
+  static Bar bar{16, 168, 288, 12, 6, {}};
   static Text task(16, 216, 290, 22, 7, LEFT);
   char s[8];
   bool paused = f.run == PAUSED;

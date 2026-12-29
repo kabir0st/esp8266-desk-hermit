@@ -47,6 +47,7 @@ void setup() {
 
   lcd.init();
   lcd.setRotation(settings.flip ? 3 : 1);
+  viewsBrightness(settings.brightness);
   connectWifi();
   configTime(TIMEZONE, "pool.ntp.org", "time.google.com");
   webBegin(timer);
@@ -68,6 +69,7 @@ static void finishSession(const FocusSession& s) {
 static void drawScreen() {
   static uint32_t last = 0;
   static bool flipped = settings.flip;
+  static uint8_t brightness = settings.brightness;
   static int day = -1;
   uint32_t ms = millis();
   if (ms - last < 50) return;
@@ -81,6 +83,11 @@ static void drawScreen() {
   if (flipped != settings.flip) {
     flipped = settings.flip;
     lcd.setRotation(flipped ? 3 : 1);
+    viewsClear();
+  }
+  if (brightness != settings.brightness) {
+    brightness = settings.brightness;
+    viewsBrightness(brightness);
     viewsClear();
   }
 

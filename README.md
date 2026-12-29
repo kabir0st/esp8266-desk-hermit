@@ -2,23 +2,25 @@
 
 A desk display for focused work, built on the ESP8266. It shows the time, the current week and a Pomodoro timer on a 320×240 colour screen, and is controlled from a web page on your local network.
 
-## Screenshots
+![The tracker on a desk, showing the dashboard](images/PXL_20261229_155537976.MP.jpg)
 
-| Dashboard | Focus |
-|---|---|
-| ![Dashboard with clock, timer and week](docs/images/dashboard.png) | ![Large timer with the current task](docs/images/focus.png) |
-| **Stats** | **Clock** |
-| ![Focus time for each day this week](docs/images/stats.png) | ![Large clock and date](docs/images/clock.png) |
+**[See all screens](docs/screens.md)**
 
-**Web page**
+## Brightness without a backlight pin
 
-![Timer controls and weekly history in the browser](docs/images/web-page.png)
+The display used here, a GMT020-02-7P, has no backlight pin, so its backlight is always fully on. The tracker dims the picture instead:
+
+- Every colour is multiplied by the chosen brightness before it is drawn. Darker pixels let less of the backlight through.
+- The design is mostly black, so nearly all the visible light comes from text and bars. Darkening those dims the whole screen.
+- Bars and lines are dimmed less than text, so the timer's progress stays readable at 20%.
+
+Black areas still glow faintly in a dark room, and power use stays about the same. The code is in `viewsBrightness()` in `src/views.cpp`.
 
 ## Features
 
 - **Pomodoro timer** that runs on the device, with adjustable focus, break and long break lengths
 - **Four views:** dashboard, focus, weekly stats and clock
-- **Web page** to control the timer, switch views and name the current task
+- **Web page** to control the timer, switch views, name the current task and set the screen brightness
 - **Weekly history** by day and task, with CSV backup and restore
 - **Wi-Fi setup from a phone**, with no credentials in the code
 
@@ -35,7 +37,11 @@ A desk display for focused work, built on the ESP8266. It shows the time, the cu
 | CS | D8 |
 | RST | D0 |
 
-Connect power, ground and backlight as specified for your display module.
+Connect power and ground as specified for your display module, and the backlight if it has a pin for it.
+
+Tested with a GMT020-02-7P 2.0-inch display and an ideaspark ESP8266 board. That board's built-in 0.96-inch OLED is not used.
+
+![Back of the tracker, with the display wired to the ESP8266 board](images/backward.webp)
 
 ## Getting started
 
@@ -69,7 +75,8 @@ The comparison needs Pillow and pyserial. Flash the main firmware again afterwar
 
 - `src/`: firmware
 - `web/`: web page, embedded in the firmware at build time
-- `docs/images/`: screenshots
+- `docs/`: screenshots of every screen
+- `images/`: photos
 - `design/`: screen designs and the script that renders them
 - `tools/`: build and test scripts
 - `test/`: timer tests

@@ -24,12 +24,12 @@ static bool isOwner() { return settings.owner.length() && server.arg("me") == se
 static void sendState() {
   uint32_t now = millis();
   const Week& w = historyWeek();
-  char s[420];
+  char s[480];
   snprintf(s, sizeof s,
-    "{\"phase\":\"%s\",\"run\":\"%s\",\"left\":%u,\"total\":%u,\"done\":%u,\"view\":\"%s\",\"flip\":%s,"
+    "{\"phase\":\"%s\",\"run\":\"%s\",\"left\":%u,\"total\":%u,\"done\":%u,\"view\":\"%s\",\"flip\":%s,\"brightness\":%u,"
     "\"minutes\":[%u,%u,%u],\"pending\":%u,\"saveFailed\":%s,\"owned\":%s,\"mine\":%s,\"time\":%lu,",
     PHASES[timer->phase()], RUNS[timer->run()], (unsigned)timer->left(now), (unsigned)timer->total(),
-    timer->done(), VIEWS[settings.view], settings.flip ? "true" : "false", settings.minutes[0],
+    timer->done(), VIEWS[settings.view], settings.flip ? "true" : "false", settings.brightness, settings.minutes[0],
     settings.minutes[1], settings.minutes[2], historyPending(), saveFailed ? "true" : "false",
     settings.owner.length() ? "true" : "false", isOwner() ? "true" : "false", (unsigned long)time(nullptr));
   String json = s;
@@ -84,6 +84,11 @@ static void postSettings() {
     int m = server.arg(LENGTHS[i]).toInt();
     if (m < 1 || m > 90) return bad("Lengths must be 1 to 90 minutes");
     settings.minutes[i] = timer->minutes[i] = m;
+  }
+  if (server.hasArg("brightness")) {
+    int b = server.arg("brightness").toInt();
+    if (b < 20 || b > 100) return bad("Brightness must be 20 to 100");
+    settings.brightness = b;
   }
   if (server.hasArg("task")) settings.task = cleanText(server.arg("task"), 80);
   if (server.hasArg("flip")) settings.flip = server.arg("flip") == "1";

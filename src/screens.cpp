@@ -2,10 +2,11 @@
 // over serial for tools/compare_screens.py. Build with: pio run -e screens
 #ifdef SCREENS
 #include "views.h"
+#include <functional>
 
 static const int STRIP = 24;
 
-static void print(const char* name, View view, const Frame& f) {
+static void print(const char* name, const std::function<void()>& draw) {
   LGFX_Sprite strip(&lcd);
   strip.setColorDepth(16);
   Serial.printf("\n#SHOT %s\n", name);
@@ -13,7 +14,7 @@ static void print(const char* name, View view, const Frame& f) {
   for (int top = 0; top < 240; top += STRIP) {
     viewsTarget(&strip, top);
     viewsClear();
-    viewsDraw(view, f);
+    draw();
     for (int y = 0; y < STRIP; y++) {
       bool repeat = y > 0;
       for (int x = 0; x < 320 && repeat; x++) repeat = strip.readPixel(x, y) == strip.readPixel(x, y - 1);
@@ -38,13 +39,18 @@ static void print(const char* name, View view, const Frame& f) {
   Serial.println("#END");
   viewsTarget(&lcd, 0);
   viewsClear();
-  viewsDraw(view, f);
+  draw();
+}
+
+static void print(const char* name, View view, const Frame& f) {
+  print(name, [&] { viewsDraw(view, f); });
 }
 
 void setup() {
   Serial.begin(460800);
   lcd.init();
   lcd.setRotation(1);
+  viewsBrightness(100);
 }
 
 void loop() {
@@ -67,6 +73,26 @@ void loop() {
   Frame b = f;
   b.phase = BREAK; b.left = 225000; b.total = 300000; b.done = 3; b.now.tm_min = 46;
   print("dashboard-break", DASHBOARD, b);
+  // No mocks exist for the rest. They are for docs/screens.md, and for checking that
+  // nothing disappears when dimmed.
+  Frame r = f;
+  r.run = READY; r.left = r.total; r.done = 0;
+  print("dashboard-ready", DASHBOARD, r);
+  Frame l = b;
+  l.phase = LONG_BREAK; l.left = 600000; l.total = 900000; l.done = 4;
+  print("dashboard-long-break", DASHBOARD, l);
+  print("focus-paused", FOCUS_VIEW, p);
+  print("focus-break", FOCUS_VIEW, b);
+  print("wifi-connecting", [] { viewsMessage("Connecting to Wi-Fi..."); });
+  print("wifi-setup", [] { viewsWifiSetup("Focus-Setup", "12345678"); });
+  print("address", [] { viewsMessage("Open on your computer", "http://focus.local", "or http://192.168.1.50"); });
+  viewsBrightness(60);
+  print("dashboard-at-60", DASHBOARD, f);
+  viewsBrightness(20);
+  print("dashboard-at-20", DASHBOARD, f);
+  print("dashboard-break-at-20", DASHBOARD, b);
+  print("stats-at-20", STATS, f);
+  viewsBrightness(100);
   Serial.println("#DONE");
   delay(3000);
 }

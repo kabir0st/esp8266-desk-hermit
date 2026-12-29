@@ -20,6 +20,9 @@ struct Frame {
 
 // Draws only what changed since the last call.
 void viewsDraw(View view, const Frame& frame);
+// 20 to 100. Must be called once before drawing. The display has no backlight pin, so this
+// darkens the colours instead. Call viewsClear() afterwards to redraw what is on the screen.
+void viewsBrightness(uint8_t percent);
 // Makes the next viewsDraw() start from an empty screen.
 void viewsClear();
 void viewsWifiSetup(const char* network, const char* password);

@@ -37,8 +37,8 @@ def capture(port, limit=40):
                 if len(rows) == 240:
                     shots[name] = rows
                 name = None
-                if len(shots) == 6:
-                    break
+            elif line == "#DONE":
+                break
     return shots
 
 
@@ -62,10 +62,14 @@ if not shots:
     raise SystemExit("Nothing received. Is the screens build on the device?")
 for name, rows in shots.items():
     real = image(rows)
+    real.resize((640, 480), Image.NEAREST).save(out / f"shot-{name}.png")
+    if not (DESIGN / f"{name}.png").exists():
+        print(f"{name:22} no mock to compare with")
+        continue
     mock = Image.open(DESIGN / f"{name}.png").convert("RGB").resize((320, 240), Image.NEAREST)
     diff = ImageChops.difference(real, mock).convert("L").point(lambda v: 255 if v > 24 else 0)
     n = sum(1 for v in diff.tobytes() if v)
-    print(f"{name:18} {n:5} of 76800 pixels differ ({n / 768:.2f}%), area {diff.getbbox()}")
+    print(f"{name:22} {n:5} of 76800 pixels differ ({n / 768:.2f}%), area {diff.getbbox()}")
     sheet = Image.new("RGB", (970, 240), (200, 200, 200))
     for i, im in enumerate((mock, real, diff.convert("RGB"))):
         sheet.paste(im, (i * 325, 0))
