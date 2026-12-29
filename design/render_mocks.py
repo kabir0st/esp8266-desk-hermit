@@ -184,10 +184,12 @@ def stats(minutes, today, sessions):
     return s
 
 
-def idle(clock, date):
+def idle(clock, seconds, day, date):
     s = Screen()
-    s.text(D112, 160, 146, clock, align="c")
-    s.text(R12, 160, 190, date, MUTED, "c")
+    s.text(D112, 160, 122, clock, align="c")
+    s.text(D60, 299, 192, seconds, MUTED, "r", 222)
+    s.text(R12, 22, 168, day, MUTED, hi=218)
+    s.text(R12, 22, 192, date, MUTED, hi=218)
     return s
 
 
@@ -234,14 +236,14 @@ def main():
                                         paused=True).save("dashboard-paused.png")),
         ("Focus", focus("Focus", FOCUS, "12:30", .5, 2, "Write report").save("focus.png")),
         ("Stats", stats(week, thu, 6).save("stats.png")),
-        ("Idle clock", idle("14:32", "Thursday 31 December").save("idle.png")),
+        ("Idle clock", idle("14:32", "48", "Thursday", "31 December").save("idle.png")),
     ]
     # Widest cases. Screen.text() fails if anything runs off the screen.
     worst = Path(os.environ["WORST_DIR"]) if os.environ.get("WORST_DIR") else None
     cases = [
         dashboard("00:00", "Wed 30 Sep", "Long break", BREAK, "00:00", "60:00", 1, 3, (24, 25, 26, 27, 28, 29, 30), 6),
         focus("Long break", BREAK, "00:00", .01, 0, "Prepare the quarterly planning workshop"),
-        stats([600] * 7, 6, 24), stats([0] + [None] * 6, 0, 0), idle("00:00", "Wednesday 30 September"),
+        stats([600] * 7, 6, 24), stats([0] + [None] * 6, 0, 0), idle("00:00", "00", "Wednesday", "30 September"),
     ]
     if worst:
         for i, c in enumerate(cases):

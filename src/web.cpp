@@ -16,7 +16,8 @@ bool saveFailed = false;
 
 static const char* const PHASES[] = {"focus", "break", "long"};
 static const char* const RUNS[] = {"ready", "running", "paused"};
-static const char* const VIEWS[] = {"dashboard", "focus", "stats", "idle"};
+static const char* const VIEWS[] = {"dashboard", "focus", "stats", "idle", "analog"};
+static const char* const FACES[] = {"classic", "numbers", "minimal", "full"};
 
 // Each browser makes up an ID for itself. The one that keeps the history is the owner.
 static bool isOwner() { return settings.owner.length() && server.arg("me") == settings.owner; }
@@ -24,13 +25,13 @@ static bool isOwner() { return settings.owner.length() && server.arg("me") == se
 static void sendState() {
   uint32_t now = millis();
   const Week& w = historyWeek();
-  char s[480];
+  char s[512];
   snprintf(s, sizeof s,
-    "{\"phase\":\"%s\",\"run\":\"%s\",\"left\":%u,\"total\":%u,\"done\":%u,\"view\":\"%s\",\"flip\":%s,\"brightness\":%u,"
+    "{\"phase\":\"%s\",\"run\":\"%s\",\"left\":%u,\"total\":%u,\"done\":%u,\"view\":\"%s\",\"face\":\"%s\",\"flip\":%s,\"brightness\":%u,"
     "\"minutes\":[%u,%u,%u],\"pending\":%u,\"saveFailed\":%s,\"owned\":%s,\"mine\":%s,\"time\":%lu,",
     PHASES[timer->phase()], RUNS[timer->run()], (unsigned)timer->left(now), (unsigned)timer->total(),
-    timer->done(), VIEWS[settings.view], settings.flip ? "true" : "false", settings.brightness, settings.minutes[0],
-    settings.minutes[1], settings.minutes[2], historyPending(), saveFailed ? "true" : "false",
+    timer->done(), VIEWS[settings.view], FACES[settings.face], settings.flip ? "true" : "false", settings.brightness,
+    settings.minutes[0], settings.minutes[1], settings.minutes[2], historyPending(), saveFailed ? "true" : "false",
     settings.owner.length() ? "true" : "false", isOwner() ? "true" : "false", (unsigned long)time(nullptr));
   String json = s;
   json += "\"task\":\"" + jsonEscape(settings.task.c_str()) + "\",\"ownerHost\":\"" +
@@ -70,7 +71,7 @@ static void postTimer() {
 }
 
 static void postView() {
-  int v = indexOf(VIEWS, 4, server.arg("view"));
+  int v = indexOf(VIEWS, 5, server.arg("view"));
   if (v < 0) return bad("Unknown view");
   settings.view = v;
   settingsChanged();
@@ -89,6 +90,11 @@ static void postSettings() {
     int b = server.arg("brightness").toInt();
     if (b < 20 || b > 100) return bad("Brightness must be 20 to 100");
     settings.brightness = b;
+  }
+  if (server.hasArg("face")) {
+    int i = indexOf(FACES, 4, server.arg("face"));
+    if (i < 0) return bad("Unknown clock face");
+    settings.face = i;
   }
   if (server.hasArg("task")) settings.task = cleanText(server.arg("task"), 80);
   if (server.hasArg("flip")) settings.flip = server.arg("flip") == "1";

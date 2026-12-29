@@ -15,7 +15,7 @@ from PIL import Image, ImageChops
 DESIGN = Path(__file__).resolve().parent.parent / "design"
 
 
-def capture(port, limit=40):
+def capture(port, limit=60):
     shots, name, rows = {}, None, []
     # Both control lines off, or the board is held in reset.
     s = serial.Serial(baudrate=460800, timeout=2)

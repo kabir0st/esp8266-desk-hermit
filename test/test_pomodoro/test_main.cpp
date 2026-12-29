@@ -29,6 +29,7 @@ void test_pause_holds_time_and_keeps_first_start() {
   p.pause(1000 + 5 * MIN);
   TEST_ASSERT_EQUAL_UINT32(20 * MIN, p.left(1000 + 60 * MIN));
   p.start(1000 + 60 * MIN);
+  TEST_ASSERT_EQUAL_UINT32(1000, p.started());
   TEST_ASSERT_FALSE(p.tick(1000 + 79 * MIN, s));
   TEST_ASSERT_TRUE(p.tick(1000 + 80 * MIN, s));
   TEST_ASSERT_EQUAL_UINT32(1000, s.startedMs);

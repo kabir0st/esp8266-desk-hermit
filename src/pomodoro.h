@@ -21,6 +21,8 @@ public:
   uint8_t done() const { return _done; }
   uint32_t total() const { return _run == READY ? minutes[_phase] * 60000UL : _total; }
   uint32_t left(uint32_t now) const;
+  // When the current phase was first started. Pauses do not change it.
+  uint32_t started() const { return _startedMs; }
 
   void start(uint32_t now);
   void pause(uint32_t now);

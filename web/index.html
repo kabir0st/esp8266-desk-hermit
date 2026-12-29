@@ -27,7 +27,8 @@ button:disabled{cursor:default;opacity:.45}
 .act{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:20px}
 .act button{height:54px;border-radius:12px;background:var(--panel);font-weight:600}
 .act .main{background:var(--accent);color:#0e0f12}
-.views{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.views{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 10px}
+#faces{grid-template-columns:repeat(4,1fr)}
 .views button{background:none;padding:0;font-size:14px;color:var(--muted)}
 .views svg{display:block;width:100%;height:auto;border-radius:8px;background:var(--panel);margin-bottom:6px;border:2px solid transparent}
 .views [aria-pressed=true]{color:var(--ink);font-weight:600}
@@ -90,7 +91,18 @@ td.t{color:var(--muted);white-space:nowrap;padding-right:16px;width:1%}
 <button data-view="dashboard"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="7" y="14" width="16" height="6"/><rect x="30" y="11" width="27" height="10"/><rect x="30" y="25" width="27" height="2" fill="#e2632f"/><path d="M7 36h5v5H7zM15 36h5v5h-5zM23 36h5v5h-5zM39 36h5v5h-5zM47 36h5v5h-5z"/><rect x="31" y="34" width="6" height="9" fill="#f2f0ea"/></svg>Dashboard</button>
 <button data-view="focus"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="8" y="11" width="48" height="17"/><rect x="8" y="34" width="48" height="3" fill="#e2632f"/></svg>Focus</button>
 <button data-view="stats"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="7" y="10" width="14" height="6"/><path d="M29 9h18v4H29zM29 17h26v4H29zM29 25h14v4H29z"/><rect x="29" y="33" width="22" height="4" fill="#e2632f"/></svg>Stats</button>
-<button data-view="idle"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="10" y="13" width="44" height="15"/><rect x="20" y="33" width="24" height="3"/></svg>Clock</button>
+<button data-view="idle"><svg viewBox="0 0 64 48" fill="#a0a4ad" aria-hidden="true"><rect x="10" y="10" width="44" height="15"/><path d="M10 31h18v3H10zM10 36h23v3H10z"/><rect x="42" y="31" width="12" height="8"/></svg>Clock</button>
+<button data-view="analog"><svg viewBox="0 0 64 48" fill="none" stroke="#a0a4ad" stroke-width="2" aria-hidden="true"><path d="M32 9L32 5M39.5 11L41.5 7.5M45 16.5L48.5 14.5M47 24L51 24M45 31.5L48.5 33.5M39.5 37L41.5 40.5M32 39L32 43M24.5 37L22.5 40.5M19 31.5L15.5 33.5M17 24L13 24M19 16.5L15.5 14.5M24.5 11L22.5 7.5"/><path d="M32 24L25.4 19.4M32 24L42.4 18" stroke="#f2f0ea" stroke-width="2.5" stroke-linecap="round"/><path d="M32 24L25 36.1" stroke="#e2632f" stroke-width="1.5"/></svg>Analog</button>
+</div>
+
+<div id="face" hidden>
+<h2>Clock face</h2>
+<div class="views" id="faces">
+<button data-face="classic"><svg viewBox="0 0 64 48" fill="none" stroke="#a0a4ad" stroke-width="2" aria-hidden="true"><path d="M32 9L32 5M39.5 11L41.5 7.5M45 16.5L48.5 14.5M47 24L51 24M45 31.5L48.5 33.5M39.5 37L41.5 40.5M32 39L32 43M24.5 37L22.5 40.5M19 31.5L15.5 33.5M17 24L13 24M19 16.5L15.5 14.5M24.5 11L22.5 7.5"/><path d="M32 24L25.4 19.4M32 24L42.4 18" stroke="#f2f0ea" stroke-width="2.5" stroke-linecap="round"/><path d="M32 24L25 36.1" stroke="#e2632f" stroke-width="1.5"/></svg>Classic</button>
+<button data-face="numbers"><svg viewBox="0 0 64 48" fill="none" stroke="#a0a4ad" stroke-width="2" aria-hidden="true"><g fill="#a0a4ad" stroke="none" font-size="10" font-weight="700" text-anchor="middle"><text x="32" y="12">12</text><text x="50" y="27.5">3</text><text x="32" y="44">6</text><text x="14" y="27.5">9</text></g><path d="M32 24L26.3 20M32 24L40.7 19" stroke="#f2f0ea" stroke-width="2" stroke-linecap="round"/><path d="M32 24L27 32.7" stroke="#e2632f" stroke-width="1.5"/></svg>Numbers</button>
+<button data-face="minimal"><svg viewBox="0 0 64 48" fill="none" stroke="#a0a4ad" stroke-width="2" aria-hidden="true"><path d="M32 6h0M41 8.4h0M47.6 15h0M50 24h0M47.6 33h0M41 39.6h0M32 42h0M23 39.6h0M16.4 33h0M14 24h0M16.4 15h0M23 8.4h0" stroke-width="2.5" stroke-linecap="round"/><path d="M32 24L25.4 19.4M32 24L42.4 18" stroke="#f2f0ea" stroke-width="4" stroke-linecap="round"/><circle cx="23" cy="39.6" r="3" fill="#e2632f" stroke="none"/></svg>Minimal</button>
+<button data-face="full"><svg viewBox="0 0 64 48" fill="none" stroke="#a0a4ad" stroke-width="2" aria-hidden="true"><path d="M32 9L32 5M40.7 9L43 5M55 10.7L59 8.4M55 24L59 24M55 37.3L59 39.6M40.7 39L43 43M32 39L32 43M23.3 39L21 43M9 37.3L5 39.6M9 24L5 24M9 10.7L5 8.4M23.3 9L21 5"/><path d="M32 24L24.6 18.8M32 24L43.3 17.5" stroke="#f2f0ea" stroke-width="2.5" stroke-linecap="round"/><path d="M32 24L24.5 37" stroke="#e2632f" stroke-width="1.5"/></svg>Full</button>
+</div>
 </div>
 
 <div class="bright"><label for="bright">Brightness</label><input type="range" id="bright" min="20" max="100" step="10" value="100" disabled><output id="percent" for="bright">100%</output></div>
@@ -270,6 +282,8 @@ function render() {
   $('go').disabled = $('skip').disabled = false;
   $('reset').disabled = st.run === 'ready' && first;
   for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.view === st.view);
+  for (const b of $('faces').children) b.setAttribute('aria-pressed', b.dataset.face === st.face);
+  $('face').hidden = st.view !== 'analog';
   document.querySelectorAll('#lengths b').forEach((b, i) => b.textContent = st.minutes[i] + ' min');
   if (document.activeElement !== $('task')) $('task').value = st.task;
   $('bright').disabled = false;
@@ -401,6 +415,7 @@ $('go').onclick = () => act(st.run === 'running' ? 'pause' : 'start');
 $('reset').onclick = () => act('reset');
 $('skip').onclick = () => act('skip');
 $('views').onclick = e => { const b = e.target.closest('button'); if (b) send('/api/view', {view: b.dataset.view}); };
+$('faces').onclick = e => { const b = e.target.closest('button'); if (b) send('/api/settings', {face: b.dataset.face}); };
 $('lengths').onclick = e => {
   const b = e.target.closest('button');
   if (!b || !st) return;

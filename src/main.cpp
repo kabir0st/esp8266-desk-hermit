@@ -3,6 +3,7 @@
 #include <ESP8266WiFi.h>
 #include <LittleFS.h>
 #include <WiFiManager.h>
+#include <sys/time.h>
 
 #include "config.h"
 #include "history.h"
@@ -92,9 +93,13 @@ static void drawScreen() {
   }
 
   Frame f;
-  time_t now = time(nullptr);
+  timeval tv;
+  gettimeofday(&tv, nullptr);
+  time_t now = tv.tv_sec;
   f.timeKnown = timeKnown(now);
   f.now = *localtime(&now);
+  f.ms = tv.tv_usec / 1000;
+  f.face = (Face)settings.face;
   if (f.timeKnown && f.now.tm_yday != day) {
     if (day >= 0) timer.newDay();
     day = f.now.tm_yday;
@@ -104,6 +109,7 @@ static void drawScreen() {
   f.run = timer.run();
   f.left = timer.left(ms);
   f.total = timer.total();
+  f.since = ms - timer.started();
   f.done = timer.done();
   f.task = settings.task.c_str();
   f.week = historyWeek();

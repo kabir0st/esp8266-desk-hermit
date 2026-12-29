@@ -19,7 +19,8 @@ Black areas still glow faintly in a dark room, and power use stays about the sam
 ## Features
 
 - **Pomodoro timer** that runs on the device, with adjustable focus, break and long break lengths
-- **Four views:** dashboard, focus, weekly stats and clock
+- **Five views:** dashboard, focus, weekly stats, clock and analog clock
+- **Four analog clock faces**, with the running timer marked on the dial
 - **Web page** to control the timer, switch views, name the current task and set the screen brightness
 - **Weekly history** by day and task, with CSV backup and restore
 - **Wi-Fi setup from a phone**, with no credentials in the code

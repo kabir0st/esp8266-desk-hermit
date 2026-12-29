@@ -2,7 +2,7 @@
 
 Every screen of the tracker and its web page. The device screens are what the ESP8266 draws, captured by the display test build. All tasks, times, passwords and addresses are samples.
 
-[Dashboard](#dashboard) · [Focus](#focus) · [Stats](#stats) · [Clock](#clock) · [Brightness](#brightness) · [Start-up](#start-up) · [Web page](#web-page)
+[Dashboard](#dashboard) · [Focus](#focus) · [Stats](#stats) · [Clock](#clock) · [Analog clock](#analog-clock) · [Brightness](#brightness) · [Start-up](#start-up) · [Web page](#web-page)
 
 ## Dashboard
 
@@ -36,7 +36,25 @@ Focus time today, this week and for each day.
 
 For when you are not working.
 
-<img src="images/clock.png" width="480" alt="Large clock and full date">
+<img src="images/clock.png" width="480" alt="Large clock with seconds and the full date">
+
+## Analog clock
+
+Four faces, chosen on the web page. The second hand moves smoothly.
+
+| Classic | Numbers |
+|---|---|
+| ![Dial with a mark for every minute](images/analog-classic.png) | ![Dial with the numbers 1 to 12](images/analog-numbers.png) |
+| **Minimal** | **Full** |
+| ![Dial with twelve dots, and a dot for the seconds](images/analog-minimal.png) | ![Dial with marks along the edges of the screen](images/analog-full.png) |
+
+While the timer is in use, two arcs mark the time from its start to its end: one on the rim for the minute hand, and a short one for the hour hand. The part that has passed is darker. Orange means focus, blue means break and grey means paused. A pause moves the end. The rim holds one hour, so a longer timer fills it until its last hour.
+
+| Focus | Break |
+|---|---|
+| ![Orange arcs from 14:20 to 14:45, with 12:30 left](images/analog-focus.png) | ![Blue arcs during a break](images/analog-break.png) |
+| **Paused** | **Focus, full face** |
+| ![Grey arcs with the timer paused](images/analog-paused.png) | ![Orange arc along the edges of the screen](images/analog-full-focus.png) |
 
 ## Brightness
 

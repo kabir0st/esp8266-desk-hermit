@@ -4,6 +4,7 @@
 struct Settings {
   uint8_t minutes[3] = {25, 5, 15};
   uint8_t view = 0;
+  uint8_t face = 0;  // of the analog clock
   bool flip = false;
   uint8_t brightness = 100;  // percent, 20 to 100
   String task;

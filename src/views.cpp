@@ -1,6 +1,8 @@
 #include "views.h"
 #include "fonts.h"
 #include "util.h"
+#include <memory>
+#include <new>
 
 using namespace lgfx::v1::fonts;
 
@@ -18,7 +20,7 @@ LGFX lcd;
 static LovyanGFX* out = &lcd;
 static int top = 0;
 static int shown = -1;     // view on the screen, -1 for none
-static uint8_t gen = 1;    // goes up when everything must be redrawn
+static uint32_t gen = 1;   // goes up when everything must be redrawn
 
 void viewsTarget(LovyanGFX* target, int t) { out = target; top = t; }
 void viewsClear() { shown = -1; }
@@ -45,8 +47,7 @@ void viewsBrightness(uint8_t percent) {
 
 // Remembers what was drawn, so the same content is not drawn twice.
 struct Memo {
-  uint32_t key = 0;
-  uint8_t g = 0;
+  uint32_t key = 0, g = 0;
   bool same(uint32_t k) const { return g == gen && key == k; }
   void set(uint32_t k) { key = k; g = gen; }
 };
@@ -296,15 +297,430 @@ static void statsView(const Frame& f, bool fresh) {
 }
 
 static void idleClock(const Frame& f) {
-  static Text clock(14, 146, 292, 82, 2, CENTER), date(8, 190, 304, 19, 6, CENTER);
-  char s[40];
+  static Text clock(14, 122, 292, 82, 2, CENTER), seconds(222, 192, 77, 45, 2, RIGHT);
+  static Text day(22, 168, 196, 19, 6, LEFT), date(22, 192, 196, 18, 6, LEFT);
+  char s[24];
   hhmm(s, f);
   clock.show(s, Digits112);
   s[0] = 0;
-  if (f.timeKnown)
-    snprintf(s, sizeof s, "%s %d %s", DAY[weekday(f.now)], f.now.tm_mday, MONTH[f.now.tm_mon]);
+  if (f.timeKnown) snprintf(s, sizeof s, "%02d", f.now.tm_sec);
+  seconds.show(s, Digits60, MUTED);
+  day.show(f.timeKnown ? DAY[weekday(f.now)] : "", FreeSans12pt7b, MUTED);
+  if (f.timeKnown) snprintf(s, sizeof s, "%d %s", f.now.tm_mday, MONTH[f.now.tm_mon]);
   date.show(s, FreeSans12pt7b, MUTED);
 }
+
+// ---- Analog clock
+
+// This part draws up to 20 times a second, so it is built for speed instead of size.
+#pragma GCC push_options
+#pragma GCC optimize("O2")
+
+// Everything on a dial lies on a line from its centre, so a direction and a distance place it.
+struct Dir { int32_t x, y; };  // 16384 long
+
+// Clockwise from the top. `turn` is 0 to 1.
+static Dir direction(float turn) {
+  float a = turn * 2 * (float)PI;
+  return {(int32_t)lroundf(sinf(a) * 16384), (int32_t)lroundf(cosf(a) * -16384)};
+}
+
+// Same for minute marks 0 to 59. A table, because this is needed often and division is slow here.
+static Dir markDirection(int i) {
+  static const int16_t SINE[] = {
+    0, 1713, 3406, 5063, 6664, 8192, 9630, 10963, 12176, 13255, 14189, 14968, 15582, 16026, 16294, 16384, 16294,
+    16026, 15582, 14968, 14189, 13255, 12176, 10963, 9630, 8192, 6664, 5063, 3406, 1713, 0, -1713, -3406, -5063,
+    -6664, -8192, -9630, -10963, -12176, -13255, -14189, -14968, -15582, -16026, -16294, -16384, -16294, -16026,
+    -15582, -14968, -14189, -13255, -12176, -10963, -9630, -8192, -6664, -5063, -3406, -1713, 0, 1713, 3406,
+    5063, 6664, 8192, 9630, 10963, 12176, 13255, 14189, 14968, 15582, 16026, 16294};
+  return {SINE[i], -SINE[i + 15]};
+}
+
+// Distances are in pixels, `half` (half the width) in 1/16 pixel. From == to makes a dot.
+struct Hand { int16_t from, to; uint8_t half; bool round; };
+
+static const int TILE_W = 128, TILE_H = 16;
+
+// A small part of the dial, put together in memory and then sent to the screen, so nothing flickers.
+// Edges are smooth. LovyanGFX can do that too, but only between whole pixels, which makes a
+// slow hand wobble, and with a square root for each pixel.
+struct Tile {
+  int x, y, w, h;
+  int cx, cy;  // centre of the dial
+  uint16_t* px;
+
+  // `cover` is 0 to 32
+  static void blend(uint16_t& p, uint32_t color, int cover) {
+    const uint32_t SPLIT = 0x07E0F81F;  // green apart from red and blue, so all can be mixed at once
+    uint32_t c = (color >> 8 & 0xF800) | (color >> 5 & 0x07E0) | (color >> 3 & 0x1F);
+    if (cover < 32) {
+      uint32_t b = __builtin_bswap16(p);
+      b = (b | b << 16) & SPLIT;
+      c = (c | c << 16) & SPLIT;
+      c = (b + ((c - b) * cover >> 5)) & SPLIT;
+      c |= c >> 16;
+    }
+    p = __builtin_bswap16(c);
+  }
+
+  // Narrows lo..hi to about where a < k * i < b.
+  static bool narrow(int32_t k, int32_t a, int32_t b, int& lo, int& hi) {
+    if (k < 0) {
+      k = -k;
+      std::swap(a, b);
+      a = -a;
+      b = -b;
+    }
+    if (k == 0) return a < 0 && b > 0;
+    lo = max<int>(lo, a / k - 1);
+    hi = min<int>(hi, b / k + 2);
+    return lo < hi;
+  }
+
+  void line(const Dir& d, const Hand& l, uint32_t color) const {
+    // Along and across the line, 16384 per pixel
+    int32_t start = l.from * 16384 - 8192, end = l.to * 16384 + 8192, side = l.half * 1024 + 8192;
+    int32_t most = min(16384, l.half * 2048);
+    for (int j = 0; j < h; j++) {
+      int32_t dy = y + j - cy;
+      int lo = x - cx, hi = lo + w;
+      if (!narrow(d.y, dy * d.x - side, dy * d.x + side, lo, hi)) continue;
+      if (!narrow(d.x, start - dy * d.y, end - dy * d.y, lo, hi)) continue;
+      int32_t along = lo * d.x + dy * d.y, across = lo * d.y - dy * d.x;
+      uint16_t* p = px + j * w + lo + cx - x;
+      for (int i = lo; i < hi; i++, p++, along += d.x, across += d.y) {
+        int32_t cover = min(min(along - start, end - along), min(side - abs(across), most));
+        if (cover >= 512) blend(*p, color, cover >> 9);
+      }
+    }
+  }
+
+  // `r` is in 1/16 pixel
+  void dot(const Dir& d, int distance, int r, uint32_t color) const {
+    int ox = d.x * distance >> 10, oy = d.y * distance >> 10;
+    for (int j = 0; j < h; j++) {
+      int dy = (y + j - cy) * 16 - oy;
+      if (abs(dy) > r + 16) continue;
+      int lo = max(x, cx + (ox - r) / 16 - 2), hi = min(x + w, cx + (ox + r) / 16 + 3);
+      for (int i = lo; i < hi; i++) {
+        int dx = (i - cx) * 16 - ox;
+        int cover = 16 + (r * r - dx * dx - dy * dy) / r;
+        if (cover > 0) blend(px[j * w + i - x], color, min(cover, 32));
+      }
+    }
+  }
+
+  // A band 4 pixels wide, clockwise from `a` to `b`. `length` is 3600 for all the way round.
+  // `across` is its diameter, or 0 to follow the edges of the screen.
+  void arc(const Dir& a, const Dir& b, int length, int across, uint32_t color) const {
+    int farX = max(abs(x - cx), abs(x + w - cx)), farY = max(abs(y - cy), abs(y + h - cy));
+    int nearX = max(0, max(x - cx, cx - x - w)), nearY = max(0, max(y - cy, cy - y - h));
+    int inner = across / 2 - 3, outer = across / 2 + 4;
+    if (length <= 0) return;
+    if (across ? farX * farX + farY * farY < inner * inner || nearX * nearX + nearY * nearY > outer * outer
+               : farX < 156 && farY < 116) return;
+    // Close to the band, squares are near enough to distances.
+    const int square = across * across / 4, widest = across * 5 / 2, scale = across ? 16384 / across : 0;
+    for (int j = 0; j < h; j++) {
+      int dy = y + j - cy;
+      if (across && (farX * farX + dy * dy < inner * inner || nearX * nearX + dy * dy > outer * outer)) continue;
+      for (int i = 0; i < w; i++) {
+        int dx = x + i - cx;
+        int32_t cover = 16384;
+        if (across) {
+          int off = abs(dx * dx + dy * dy - square);
+          if (off > widest) continue;
+          cover = min<int32_t>(cover, 40960 - off * scale);
+        } else if (abs(2 * dx + 1) < 313 && abs(2 * dy + 1) < 233) continue;
+        if (length < 3600) {
+          int32_t afterA = a.x * dy - a.y * dx, beforeB = b.y * dx - b.x * dy;
+          bool behind = a.x * dx + a.y * dy < 0;  // on the other half of the dial from `a`
+          if (length < 900 && behind) continue;
+          if (length <= 2700 || !behind)
+            cover = min(cover, (length > 1800 ? max(afterA, beforeB) : min(afterA, beforeB)) + 8192);
+        }
+        if (cover >= 512) blend(px[j * w + i], color, cover >> 9);
+      }
+    }
+  }
+
+  void hand(const Dir& d, const Hand& l, uint32_t color) const {
+    if (l.from != l.to) line(d, l, color);
+    if (!l.round) return;
+    dot(d, l.from, l.half, color);
+    if (l.from != l.to) dot(d, l.to, l.half, color);
+  }
+};
+
+// Parts of a row of tiles that must be drawn again. Close ones are joined.
+struct Spans {
+  static const int MOST = 8;
+  int lo[MOST], hi[MOST], n = 0;
+
+  void add(int a, int b) {
+    for (int i = 0; i < n;) {
+      bool close = a <= hi[i] + 12 && b >= lo[i] - 12;
+      if (!close && (n < MOST || i < MOST - 1)) {
+        i++;
+        continue;
+      }
+      a = min(a, lo[i]);
+      b = max(b, hi[i]);
+      n--;
+      lo[i] = lo[n];
+      hi[i] = hi[n];
+      i = 0;
+    }
+    lo[n] = a;
+    hi[n++] = b;
+  }
+
+  // Adds where a hand is between the rows y0 and y1.
+  void add(const Dir& d, const Hand& l, int cx, int cy, int y0, int y1) {
+    int pad = l.half / 16 + 3;
+    int ax = cx + d.x * l.from / 16384, ay = cy + d.y * l.from / 16384;
+    int bx = cx + d.x * l.to / 16384, by = cy + d.y * l.to / 16384;
+    if (ay > by) {
+      std::swap(ax, bx);
+      std::swap(ay, by);
+    }
+    y0 -= pad;
+    y1 += pad;
+    if (by < y0 || ay > y1) return;
+    int x0 = ay < y0 ? ax + (bx - ax) * (y0 - ay) / (by - ay) : ax;
+    int x1 = by > y1 ? ax + (bx - ax) * (y1 - ay) / (by - ay) : bx;
+    add(min(x0, x1) - pad, max(x0, x1) + pad + 1);
+  }
+};
+
+// Distance from the centre to a rectangle around it.
+static int toEdge(const Dir& d, int halfW, int halfH) {
+  int across = d.x ? halfW * 16384 / abs(d.x) : 9999, down = d.y ? halfH * 16384 / abs(d.y) : 9999;
+  return min(across, down);
+}
+
+enum { HOUR_HAND, MINUTE_HAND, SECOND_HAND };
+
+static Hand handOf(Face face, int i, const Dir& d) {
+  static const Hand HANDS[][3] = {
+    {{-16, 60, 56, false}, {-16, 94, 40, false}, {-24, 102, 12, false}},
+    {{0, 50, 44, true}, {0, 82, 28, true}, {-18, 98, 10, false}},
+    {{0, 52, 88, true}, {0, 82, 64, true}, {102, 102, 104, true}},
+    {{0, 62, 72, true}, {0, 92, 48, true}, {-24, 0, 14, false}},
+  };
+  Hand h = HANDS[face][i];
+  if (face == FULL && i == SECOND_HAND) h.to = toEdge(d, 138, 98);
+  return h;
+}
+
+static void drawMarks(const Tile& t, Face face) {
+  // Most tiles are too far from the rim to have any.
+  int farX = max(abs(t.x - t.cx), abs(t.x + t.w - t.cx)), farY = max(abs(t.y - t.cy), abs(t.y + t.h - t.cy));
+  if (face == FULL ? farX < 138 && farY < 98 : farX * farX + farY * farY < 95 * 95) return;
+  for (int i = 0, minute = 0; i < 60; i++, minute = minute == 4 ? 0 : minute + 1) {
+    bool hour = minute == 0;
+    if (face == MINIMAL && !hour) continue;
+    Dir d = markDirection(i);
+    int rim = face == FULL ? toEdge(d, 154, 114) : face == MINIMAL ? 102 : 111;
+    int x = t.cx + d.x * rim / 16384, y = t.cy + d.y * rim / 16384;
+    if (x < t.x - 24 || x > t.x + t.w + 24 || y < t.y - 24 || y > t.y + t.h + 24) continue;
+    if (face == MINIMAL) {
+      t.dot(d, rim, i % 15 ? 40 : 64, i % 15 ? GREY : INK);
+      continue;
+    }
+    int from = face == FULL ? toEdge(d, hour ? 140 : 148, hour ? 100 : 108) :
+      face == NUMBERS ? (hour ? 105 : 107) : (hour ? 97 : 105);
+    int half = !hour ? 10 : face == FULL ? 32 : face == NUMBERS ? 20 : 36;
+    t.line(d, {(int16_t)from, (int16_t)rim, (uint8_t)half, false}, hour ? INK : GREY);
+  }
+}
+
+// The time the timer covers, for the minute hand on the rim and for the hour hand further in.
+struct TimerArc {
+  static const int32_t HOUR = 3600000, TURN = 12 * HOUR;  // ms
+  int32_t at[3];              // start, now and end, on a 12-hour dial
+  Dir minute[3], hour[3];     // the same as directions
+  int minutesLong, minutesLeft, hoursLong, hoursLeft;  // in 1/3600 of a turn
+
+  // `now` is where the hands are, which can be a little behind the time.
+  void set(const Frame& f, int32_t now) {
+    int32_t exact = ((f.now.tm_hour % 12 * 60 + f.now.tm_min) * 60 + f.now.tm_sec) * 1000 + f.ms;
+    int32_t end = (f.run == PAUSED ? now : exact) + f.left;  // moves on during a pause
+    int32_t start = max(exact - (int32_t)min<uint32_t>(f.since, TURN), end - TURN);
+    // The rim holds one hour. A longer timer fills it until its last hour.
+    int32_t rim = max(start, end - HOUR);
+    minutesLong = (end - rim) / 1000;
+    minutesLeft = min<int>((end - now) / 1000, 3600);
+    hoursLong = (end - start) / 12000;
+    hoursLeft = (end - now) / 12000;
+    const int32_t times[] = {start, now, end};
+    for (int i = 0; i < 3; i++) {
+      at[i] = (times[i] + TURN) % TURN;
+      hour[i] = direction(at[i] / (float)TURN);
+      minute[i] = direction((i ? at[i] : rim + TURN) % HOUR / (float)HOUR);
+    }
+  }
+
+  // More than the few seconds that pass between two updates
+  bool jumped(const TimerArc& before) const {
+    for (int i = 0; i < 3; i++) {
+      int32_t by = abs(at[i] - before.at[i]);
+      if (min(by, TURN - by) > 6000) return true;
+    }
+    return false;
+  }
+};
+
+// Diameters of the two arcs: 0 for along the edges of the screen, and just past the hour hand.
+static const uint8_t RIM_ARC[] = {231, 231, 231, 0}, HOUR_ARC[] = {135, 123, 131, 161};
+
+static void drawDial(const Tile& t, LGFX_Sprite& box, const Frame& f, const TimerArc& arc, const char* countdown) {
+  if (*countdown) {
+    uint32_t color = f.run == PAUSED ? GREY : accent(f);
+    int rim = RIM_ARC[f.face], inside = HOUR_ARC[f.face];
+    t.arc(arc.minute[0], arc.minute[2], arc.minutesLong, rim, dim(color, 40));
+    t.arc(arc.minute[1], arc.minute[2], arc.minutesLeft, rim, color);
+    t.arc(arc.hour[0], arc.hour[2], arc.hoursLong, inside, dim(color, 40));
+    t.arc(arc.hour[1], arc.hour[2], arc.hoursLeft, inside, color);
+  }
+  drawMarks(t, f.face);
+  box.setTextDatum(textdatum_t::baseline_center);
+  if (f.face == NUMBERS) {
+    box.setFont(&FreeSansBold12pt7b);
+    box.setTextColor(INK);
+    for (int i = 1; i <= 12; i++) {
+      Dir d = markDirection(i % 12 * 5);
+      int x = t.cx + d.x * 89 / 16384, y = t.cy + d.y * 89 / 16384 + 8;
+      if (x + 16 < t.x || x - 16 > t.x + t.w || y + 2 < t.y || y - 19 > t.y + t.h) continue;
+      char s[4];
+      snprintf(s, sizeof s, "%d", i);
+      box.drawString(s, x - t.x, y - t.y);
+    }
+  }
+  if (f.face != FULL || t.x >= t.cx + 60 || t.x + t.w <= t.cx - 60) return;
+  if (*countdown && t.y < 80 && t.y + t.h > 56) {
+    box.setFont(&FreeSansBold12pt7b);
+    box.setTextColor(f.run == PAUSED ? MUTED : accent(f));
+    box.drawString(countdown, t.cx - t.x, 76 - t.y);
+  }
+  if (f.timeKnown && t.y < 184 && t.y + t.h > 160) {
+    char s[24];
+    snprintf(s, sizeof s, "%s %d %.3s", DAY3[weekday(f.now)], f.now.tm_mday, MONTH[f.now.tm_mon]);
+    box.setFont(&FreeSans9pt7b);
+    box.setTextColor(MUTED);
+    box.drawString(s, t.cx - t.x, 178 - t.y);
+  }
+}
+
+static void analogClock(const Frame& f, bool fresh) {
+  static Text day(238, 92, 76, 19, 6, CENTER), number(238, 137, 76, 35, 2, CENTER), month(238, 166, 76, 19, 6, CENTER);
+  static Text countdown(238, 214, 76, 18, 2, CENTER);
+  static Memo layout, dial;
+  static Dir drawn[3];
+  static TimerArc drawnArc;
+  static int drawnStep;
+  static uint32_t drawnLeft;
+  const bool full = f.face == FULL, timing = f.timeKnown && f.run != READY;
+
+  uint32_t key = 1 + f.face * 2 + f.timeKnown + (timing ? 1 + f.phase * 2 + (f.run == PAUSED) : 0) * 16 +
+    (full && f.timeKnown ? f.now.tm_yday * 128 : 0);
+  bool all = !dial.same(key);
+  if (!all && !f.timeKnown) return;
+
+  // The hour and minute hands move too little to redraw them every time.
+  int second = (f.now.tm_hour % 12 * 60 + f.now.tm_min) * 60 + f.now.tm_sec, step = second / 2;
+  bool moved = all || step != drawnStep;
+  Dir dirs[3] = {drawn[0], drawn[1], direction((f.now.tm_sec + f.ms / 1000.f) / 60)};
+  TimerArc arc = drawnArc;
+  if (moved) {
+    if (timing) {
+      arc.set(f, step * 2000);
+      if (arc.jumped(drawnArc)) all = true;
+    }
+    dirs[HOUR_HAND] = direction(step * 2 / 43200.f);
+    dirs[MINUTE_HAND] = direction(step * 2 % 3600 / 3600.f);
+  }
+
+  std::unique_ptr<uint16_t[]> px(new (std::nothrow) uint16_t[TILE_W * TILE_H]);
+  if (!px) return;  // out of memory: try again next time
+  if (!layout.same(1 + full)) {
+    if (!fresh) out->fillScreen(BG);
+    gen++;
+    layout.set(1 + full);
+  }
+  if (all) dial.set(key);
+
+  char s[8] = "";
+  if (timing) mmss(s, f.left);
+  uint32_t leftNow = (f.left + 999) / 1000;
+  bool newLeft = full && timing && leftNow != drawnLeft;
+  // Everything that moved, where it was and where it is now
+  struct { Dir d; Hand h; } changes[18];
+  int changed = 0;
+  auto change = [&](const Dir& d, const Hand& h) { changes[changed++] = {d, h}; };
+  Hand hands[3];
+  for (int i = HOUR_HAND; i <= SECOND_HAND; i++) {
+    hands[i] = handOf(f.face, i, dirs[i]);
+    if (!moved && i != SECOND_HAND) continue;
+    change(drawn[i], handOf(f.face, i, drawn[i]));
+    change(dirs[i], hands[i]);
+  }
+  if (timing && moved) {
+    // The ends of the arcs, as short hands across them
+    const int16_t inside = HOUR_ARC[f.face] / 2;
+    for (const TimerArc* t : {&drawnArc, &arc}) {
+      for (int i = 0; i < 3; i++) {
+        const Dir& d = t->minute[i];
+        if (full) change(d, {(int16_t)toEdge(d, 154, 114), (int16_t)toEdge(d, 160, 120), 16, false});
+        else change(d, {112, 119, 16, false});
+        change(t->hour[i], {(int16_t)(inside - 3), (int16_t)(inside + 4), 16, false});
+      }
+    }
+  }
+
+  LGFX_Sprite box(out);
+  const int left = 0, right = full ? 320 : 237, cx = full ? 160 : 118, cy = 120;
+  for (int y = 0; y < 240; y += TILE_H) {
+    if (y + TILE_H <= top || y >= top + out->height()) continue;
+    Spans spans, at[3];
+    for (int i = HOUR_HAND; i <= SECOND_HAND; i++) at[i].add(dirs[i], hands[i], cx, cy, y, y + TILE_H);
+    if (all) spans.add(left, right);
+    for (int i = 0; i < changed && !all; i++) spans.add(changes[i].d, changes[i].h, cx, cy, y, y + TILE_H);
+    if (newLeft && y < 80 && y + TILE_H > 56) spans.add(cx - 38, cx + 38);
+    for (int n = 0; n < spans.n; n++) {
+      int hi = min(spans.hi[n], right);
+      for (int x = max(spans.lo[n], left); x < hi; x += TILE_W) {
+        Tile t{x, y, min(TILE_W, hi - x), TILE_H, cx, cy, px.get()};
+        box.setBuffer(px.get(), t.w, t.h, 16);
+        box.fillScreen(BG);
+        drawDial(t, box, f, arc, s);
+        if (f.timeKnown) {
+          for (int i = HOUR_HAND; i <= SECOND_HAND; i++) {
+            if (at[i].n && at[i].lo[0] < x + t.w && at[i].hi[0] > x)
+              t.hand(dirs[i], hands[i], i == SECOND_HAND ? FOCUS_COLOR : INK);
+          }
+          if (f.face != MINIMAL) t.dot(dirs[0], 0, f.face == NUMBERS ? 64 : 88, FOCUS_COLOR);
+        }
+        box.pushSprite(x, y - top);
+      }
+    }
+  }
+  memcpy(drawn, dirs, sizeof drawn);
+  drawnArc = arc;
+  drawnStep = step;
+  drawnLeft = leftNow;
+
+  if (full) return;
+  countdown.show(s, FreeSansBold12pt7b, f.run == PAUSED ? MUTED : accent(f));
+  s[0] = 0;
+  day.show(f.timeKnown ? DAY3[weekday(f.now)] : "", FreeSans12pt7b, MUTED);
+  if (f.timeKnown) snprintf(s, sizeof s, "%d", f.now.tm_mday);
+  number.show(s, FreeSansBold24pt7b);
+  if (f.timeKnown) snprintf(s, sizeof s, "%.3s", MONTH[f.now.tm_mon]);
+  month.show(s, FreeSans12pt7b, MUTED);
+}
+
+#pragma GCC pop_options
 
 void viewsDraw(View view, const Frame& f) {
   out->startWrite();
@@ -319,6 +735,7 @@ void viewsDraw(View view, const Frame& f) {
     case FOCUS_VIEW: focusView(f); break;
     case STATS: statsView(f, fresh); break;
     case IDLE_CLOCK: idleClock(f); break;
+    case ANALOG: analogClock(f, fresh); break;
   }
   out->endWrite();
 }

@@ -57,8 +57,8 @@ void loop() {
   Frame f;
   f.timeKnown = true;
   f.now.tm_year = 126; f.now.tm_mon = 11; f.now.tm_mday = 31; f.now.tm_wday = 4; f.now.tm_yday = 364;
-  f.now.tm_hour = 14; f.now.tm_min = 32;
-  f.run = RUNNING; f.left = 750000; f.total = 1500000; f.done = 2; f.task = "Write report";
+  f.now.tm_hour = 14; f.now.tm_min = 32; f.now.tm_sec = 48;
+  f.run = RUNNING; f.left = f.since = 750000; f.total = 1500000; f.done = 2; f.task = "Write report";
   uint16_t minutes[7] = {125, 175, 100, 150, 0, 0, 0};
   uint8_t sessions[7] = {5, 7, 4, 6, 0, 0, 0};
   memcpy(f.week.minutes, minutes, sizeof minutes);
@@ -71,7 +71,7 @@ void loop() {
   p.run = PAUSED;
   print("dashboard-paused", DASHBOARD, p);
   Frame b = f;
-  b.phase = BREAK; b.left = 225000; b.total = 300000; b.done = 3; b.now.tm_min = 46;
+  b.phase = BREAK; b.left = 225000; b.since = 75000; b.total = 300000; b.done = 3; b.now.tm_min = 46;
   print("dashboard-break", DASHBOARD, b);
   // No mocks exist for the rest. They are for docs/screens.md, and for checking that
   // nothing disappears when dimmed.
@@ -83,6 +83,22 @@ void loop() {
   print("dashboard-long-break", DASHBOARD, l);
   print("focus-paused", FOCUS_VIEW, p);
   print("focus-break", FOCUS_VIEW, b);
+  static const char* const FACE[] = {"analog-classic", "analog-numbers", "analog-minimal", "analog-full"};
+  for (int i = 0; i < 4; i++) {
+    Frame a = r;
+    a.face = (Face)i;
+    print(FACE[i], ANALOG, a);
+  }
+  Frame t = f;
+  print("analog-focus", ANALOG, t);
+  t.face = FULL;
+  print("analog-full-focus", ANALOG, t);
+  t = b;
+  t.face = NUMBERS;
+  print("analog-break", ANALOG, t);
+  t = p;
+  t.face = MINIMAL;
+  print("analog-paused", ANALOG, t);
   print("wifi-connecting", [] { viewsMessage("Connecting to Wi-Fi..."); });
   print("wifi-setup", [] { viewsWifiSetup("Focus-Setup", "12345678"); });
   print("address", [] { viewsMessage("Open on your computer", "http://focus.local", "or http://192.168.1.50"); });
@@ -92,6 +108,7 @@ void loop() {
   print("dashboard-at-20", DASHBOARD, f);
   print("dashboard-break-at-20", DASHBOARD, b);
   print("stats-at-20", STATS, f);
+  print("analog-at-20", ANALOG, f);
   viewsBrightness(100);
   Serial.println("#DONE");
   delay(3000);
