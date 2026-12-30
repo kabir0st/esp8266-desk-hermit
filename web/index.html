@@ -27,6 +27,9 @@ button:disabled{cursor:default;opacity:.45}
 .act{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:20px}
 .act button{height:54px;border-radius:12px;background:var(--panel);font-weight:600}
 .act .main{background:var(--accent);color:#0e0f12}
+.row.sound{margin-top:10px;border-top:0}
+.sound button{width:68px;height:44px;border-radius:10px;background:var(--panel)}
+.sound [aria-pressed=true]{background:var(--ink);color:#0e0f12;font-weight:600}
 .views{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 10px}
 #faces{grid-template-columns:repeat(4,1fr)}
 .views button{background:none;padding:0;font-size:14px;color:var(--muted)}
@@ -78,6 +81,7 @@ td.t{color:var(--muted);white-space:nowrap;padding-right:16px;width:1%}
 <p class="note" id="offline" role="status" hidden>Can't reach the tracker. Trying again&hellip;</p>
 <p class="note" id="failed" role="status" hidden>The tracker could not save a finished session. Its storage may be full.</p>
 <p class="note" id="problem" role="alert" hidden></p>
+<p class="note" id="muted" role="status" hidden>Sound is off until you tap this page.</p>
 </div>
 
 <main id="timer">
@@ -85,6 +89,7 @@ td.t{color:var(--muted);white-space:nowrap;padding-right:16px;width:1%}
 <div class="time" id="time">--:--</div>
 <div class="bar"><i id="fill"></i></div>
 <div class="act"><button class="main" id="go" disabled>Start</button><button id="reset" disabled>Reset</button><button id="skip" disabled>Skip</button></div>
+<div class="row sound"><span id="soundname">Sound on this device</span><button id="sound" aria-labelledby="soundname" aria-pressed="false">Off</button></div>
 
 <h2>Show on screen</h2>
 <div class="views" id="views">
@@ -141,7 +146,7 @@ td.t{color:var(--muted);white-space:nowrap;padding-right:16px;width:1%}
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const KEY = 'focus.sessions', ME = 'focus.id';
+const KEY = 'focus.sessions', ME = 'focus.id', SOUND = 'focus.sound';
 const NAMES = {focus: 'Focus', break: 'Break', long: 'Long break'};
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
@@ -151,7 +156,7 @@ if (!me) {
   localStorage.setItem(ME, me);
 }
 
-let st = null, seen = 0, week = 0, busy = false, timeout;
+let st = null, seen = 0, heard = 0, week = 0, busy = false, timeout;
 let held = false, sending = 0;  // the brightness slider is being dragged, or its value is on its way
 
 // ---- History: [start in seconds, minutes, task], oldest first, in this browser's storage
@@ -207,7 +212,15 @@ async function api(path, body) {
   } finally { clearTimeout(t); }
 }
 
-function accept(s) { st = s; seen = performance.now(); render(); }
+function accept(s) {
+  // Every change while the timer runs makes a sound, unless this page slept through it.
+  const age = s.run === 'running' ? s.total - s.left : Date.now() - heard;
+  if (st && st.run === 'running' && s.phase !== st.phase && age < 15000) chime(s.phase);
+  st = s;
+  seen = performance.now();
+  heard = Date.now();
+  render();
+}
 
 async function send(path, body) {
   try {
@@ -254,10 +267,73 @@ async function poll() {
     }
     busy = false;
   }
-  timeout = setTimeout(poll, 2000);
+  // Ask again right when the timer ends, so the sound is on time.
+  const ms = st && st.run === 'running' ? left() : 0;
+  timeout = setTimeout(poll, ms > 0 ? Math.min(2000, ms + 50) : 2000);
+}
+
+// ---- Sound. The tracker has no speaker, so this page plays a chime when focus and break change.
+
+// Makes a sound file from a function that gives the wave, -1 to 1, at a time in seconds.
+function wav(seconds, wave) {
+  const rate = 16000, n = seconds * rate, v = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  text(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, 32767 * wave(i / rate), true);
+  return new Audio(URL.createObjectURL(new Blob([v], {type: 'audio/wav'})));
+}
+
+// Bell notes, one every 0.22 seconds, fading out by the end.
+const bells = notes => wav(1.6, t => notes.reduce((sum, hz, i) => {
+  const at = t - i * 0.22, w = 2 * Math.PI * hz * at;
+  return at < 0 ? sum : sum + 0.65 * Math.min(1, at * 200) * Math.exp(-4 * at) * (1.6 - t) / 1.6 *
+    (Math.sin(w) + 0.3 * Math.sin(2 * w));
+}, 0));
+
+let on = localStorage.getItem(SOUND) === '1', stopped = false, sounds;
+
+function makeSounds() {
+  if (sounds) return;
+  const rest = bells([784, 659, 523]);
+  // Phones suspend a page once they lock, unless it is playing something. This hum is far too quiet
+  // to hear, but not silent, because browsers do not count silence.
+  const hold = wav(20, t => 0.0014 * Math.sin(2 * Math.PI * 50 * t));
+  hold.loop = true;
+  // Stopped by a call, a music app or the lock screen. Leave it, so this page does not fight them.
+  hold.onpause = () => { if (holding()) { stopped = true; keepAwake(); } };
+  sounds = {focus: bells([523, 659, 784]), break: rest, long: rest, hold};
+}
+
+const holding = () => on && !!st && st.run === 'running';
+
+function chime(phase) {
+  if (!on) return;
+  makeSounds();
+  sounds[phase].currentTime = 0;
+  sounds[phase].play().catch(() => {});
+}
+
+function keepAwake() {
+  if (!holding()) {
+    stopped = false;
+    if (sounds) sounds.hold.pause();
+  } else {
+    makeSounds();
+    if (sounds.hold.paused && !stopped)
+      sounds.hold.play().catch(e => { if (e.name === 'NotAllowedError') { stopped = true; keepAwake(); } });
+  }
+  $('muted').hidden = !stopped;
 }
 
 // ---- Drawing the page
+
+function renderSound() {
+  $('sound').textContent = on ? 'On' : 'Off';
+  $('sound').setAttribute('aria-pressed', on);
+}
 
 function left() {
   return Math.max(0, st.run === 'running' ? st.left - (performance.now() - seen) : st.left);
@@ -292,6 +368,7 @@ function render() {
     $('percent').textContent = st.brightness + '%';
   }
   $('failed').hidden = !st.saveFailed;
+  keepAwake();
 
   const away = !st.mine;
   $('remote').hidden = !away;
@@ -414,6 +491,12 @@ const act = action => send('/api/timer', {action, now: Math.floor(Date.now() / 1
 $('go').onclick = () => act(st.run === 'running' ? 'pause' : 'start');
 $('reset').onclick = () => act('reset');
 $('skip').onclick = () => act('skip');
+$('sound').onclick = () => {
+  on = !on;
+  localStorage.setItem(SOUND, on ? '1' : '0');
+  renderSound();
+  if (on) chime('focus');
+};
 $('views').onclick = e => { const b = e.target.closest('button'); if (b) send('/api/view', {view: b.dataset.view}); };
 $('faces').onclick = e => { const b = e.target.closest('button'); if (b) send('/api/settings', {face: b.dataset.face}); };
 $('lengths').onclick = e => {
@@ -439,9 +522,12 @@ $('claim').onclick = async () => { await send('/api/owner', {host: location.host
 $('prev').onclick = () => { week--; renderHistory(); };
 $('next').onclick = () => { week++; renderHistory(); };
 
+// Browsers allow sound only after a tap. This also runs after the sound button's own handler.
+addEventListener('click', () => { stopped = false; keepAwake(); });
 addEventListener('storage', renderHistory);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderHistory(); poll(); } });
 setInterval(clock, 250);
+renderSound();
 renderHistory();
 poll();
 </script>

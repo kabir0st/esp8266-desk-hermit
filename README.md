@@ -22,6 +22,7 @@ Black areas still glow faintly in a dark room, and power use stays about the sam
 - **Five views:** dashboard, focus, weekly stats, clock and analog clock
 - **Four analog clock faces**, with the running timer marked on the dial
 - **Web page** to control the timer, switch views, name the current task and set the screen brightness
+- **Chime on your phone** when focus and break change, also with the phone locked
 - **Weekly history** by day and task, with CSV backup and restore
 - **Wi-Fi setup from a phone**, with no credentials in the code
 
@@ -57,6 +58,19 @@ Requires [PlatformIO](https://platformio.org/).
 4. Open `http://focus.local` on your computer, or use the IP address shown on the screen.
 
 If black appears as white on your display, change `panel_cfg.invert` in `src/display.h`.
+
+## Sound
+
+The tracker has no speaker, so the web page makes the sound: rising notes when focus starts, falling notes when a break starts.
+
+1. Open the page on your phone and turn on **Sound on this device**. The choice is saved for that browser only.
+2. Start the timer from the phone. You can then lock it, but keep the page open in a tab.
+
+- The chime uses the phone's media volume.
+- While the timer runs, the page plays a hum too quiet to hear, because phones suspend a locked page that is not playing anything. This can pause music on the phone, and may show a media player on its lock screen.
+- After a reload, or when another app has taken over the sound, the page asks for a tap to turn the sound back on.
+- If you start the timer from another device while the phone is locked, the phone may not notice until you unlock it.
+- If the chime stops coming when the phone is locked, set the browser's battery use to unrestricted in the Android settings.
 
 ## Data storage
 
