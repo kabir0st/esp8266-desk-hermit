@@ -1,4 +1,5 @@
 #pragma once
+#include "schedule.h"
 #include <Arduino.h>
 
 struct Settings {
@@ -17,3 +18,9 @@ extern Settings settings;
 void settingsBegin();
 void settingsChanged();  // saves a little later, so quick changes cost one write
 void settingsLoop();
+
+extern Schedule schedule;
+// Different whenever the schedule is, so the page knows when to load it again.
+extern uint32_t scheduleVersion;
+// Takes the lines described in schedule.h. Returns why not, or nullptr once it is stored.
+const char* scheduleSave(const String& text);

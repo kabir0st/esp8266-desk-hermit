@@ -7,7 +7,7 @@
 using namespace lgfx::v1::fonts;
 
 // Set by viewsBrightness()
-static uint32_t BG, INK, MUTED, LINE, TRACK, GREY, FOCUS_COLOR, BREAK_COLOR;
+static uint32_t BG, INK, MUTED, LINE, TRACK, GREY, FOCUS_COLOR, BREAK_COLOR, ACTIVITY_COLOR[4];
 
 static const char* const DAY2[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
 static const char* const DAY3[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
@@ -43,6 +43,10 @@ void viewsBrightness(uint8_t percent) {
   BREAK_COLOR = dim(0x3987e5u, less);
   LINE = dim(0x2c3038u, less);
   TRACK = dim(0x343943u, less);
+  // Green, yellow, purple and pink, as on the web page. Any two can be told apart, also when
+  // colour blind. Purple is close to the blue of a break then, but the timer has its own arcs.
+  static const uint32_t ACTIVITIES[] = {0x199e70u, 0xd6b52bu, 0x9085e9u, 0xf09cc0u};
+  for (int i = 0; i < 4; i++) ACTIVITY_COLOR[i] = dim(ACTIVITIES[i], less);
 }
 
 // Remembers what was drawn, so the same content is not drawn twice.
@@ -52,12 +56,8 @@ struct Memo {
   void set(uint32_t k) { key = k; g = gen; }
 };
 
-static uint32_t hash(const char* s, uint32_t h = 2166136261u) {
-  while (*s) h = (h ^ (uint8_t)*s++) * 16777619u;
-  return h;
-}
-
-enum Align : uint8_t { LEFT, CENTER, RIGHT };
+// DATE is centred above the date on the analog clock. Long text runs from the right edge instead.
+enum Align : uint8_t { LEFT, CENTER, RIGHT, DATE };
 
 // One line of text in a fixed box. Drawn off-screen first, so it never flickers.
 struct Text {
@@ -82,7 +82,8 @@ struct Text {
     box.setTextWrap(false);
     box.setTextDatum(textdatum_t::baseline_left);
     int tw = box.textWidth(s);
-    box.drawString(s, align == LEFT ? 0 : align == CENTER ? w / 2 - tw / 2 : w - tw, base);
+    box.drawString(s, align == LEFT ? 0 : align == CENTER ? w / 2 - tw / 2 :
+      align == DATE ? min(w - 38 - tw / 2, w - tw) : w - tw, base);
     box.pushSprite(x, y - top);
     memo.set(key);
   }
@@ -182,8 +183,43 @@ struct Header {
   }
 };
 
+// Shortens to `width`, cutting between letters even when a letter is several bytes.
+static String fit(const char* text, const lgfx::IFont& font, int width) {
+  String s = text;
+  if (lcd.textWidth(s, &font) <= width) return s;
+  while (s.length()) {
+    size_t n = s.length() - 1;
+    while (n && ((uint8_t)s[n] & 0xC0) == 0x80) n--;
+    s.remove(n);
+    s.trim();
+    if (lcd.textWidth(s + "...", &font) <= width) break;
+  }
+  return s + "...";
+}
+
+// The current or next activity, to show by name. All empty if there is none.
+struct Upcoming {
+  String name;
+  char time[12] = "";  // when it starts, or when it ends once it has started
+  uint32_t color = 0;
+
+  Upcoming(const Frame& f, const lgfx::IFont& font, int width) {
+    const Slot* s = scheduleShown(f.slots, f.slotCount, f.minute());
+    if (!s) return;
+    name = fit(s->what->name, font, width);
+    color = ACTIVITY_COLOR[s->what->color];
+    bool now = s->start <= f.minute();
+    int t = now ? s->what->end : s->what->start;
+    snprintf(time, sizeof time, "%s%02d:%02d", now ? "to " : "", t / 60 % 24, t % 60);
+  }
+};
+
 static void dashboard(const Frame& f, bool fresh) {
-  static Text clock(6, 90, 128, 35, 2, CENTER), date(6, 116, 128, 14, 5, CENTER);
+  // The clock moves up to make room for an activity.
+  static Text clocks[] = {{6, 90, 128, 35, 2, CENTER}, {6, 69, 128, 35, 2, CENTER}};
+  static Text dates[] = {{6, 116, 128, 14, 5, CENTER}, {6, 94, 128, 14, 5, CENTER}};
+  static Text name(6, 123, 128, 17, 5, CENTER), time(6, 144, 128, 14, 5, CENTER);
+  static Memo layout;
   static Header header(156, 308);
   static Text timer(155, 95, 154, 45, 2, CENTER);
   static Bar bar{156, 114, 152, 8, 4, {}};
@@ -191,6 +227,15 @@ static void dashboard(const Frame& f, bool fresh) {
   static Memo weekMemo;
   char s[24];
 
+  const Upcoming next(f, TaskSmall, 128);
+  const int up = f.slotCount ? 1 : 0;
+  Text &clock = clocks[up], &date = dates[up];
+  if (!layout.same(1 + up)) {
+    if (!fresh) out->fillScreen(BG);
+    fresh = true;
+    gen++;
+    layout.set(1 + up);
+  }
   if (fresh) {
     vline(140, 16, 148);
     hline(12, 307, 164);
@@ -201,6 +246,10 @@ static void dashboard(const Frame& f, bool fresh) {
   int today = weekday(f.now);
   if (f.timeKnown) snprintf(s, sizeof s, "%s %d %.3s", DAY3[today], f.now.tm_mday, MONTH[f.now.tm_mon]);
   date.show(s, FreeSans9pt7b, MUTED);
+  if (up) {
+    name.show(next.name.c_str(), TaskSmall, next.color);
+    time.show(next.time, FreeSans9pt7b, MUTED);
+  }
 
   bool paused = f.run == PAUSED;
   header.show(f);
@@ -227,20 +276,6 @@ static void dashboard(const Frame& f, bool fresh) {
       .show(s, FreeSansBold12pt7b, now ? BG : i > 4 ? MUTED : INK, now ? INK : BG);
   }
   weekMemo.set(key);
-}
-
-// Shortens to `width`, cutting between letters even when a letter is several bytes.
-static String fit(const char* text, const lgfx::IFont& font, int width) {
-  String s = text;
-  if (lcd.textWidth(s, &font) <= width) return s;
-  while (s.length()) {
-    size_t n = s.length() - 1;
-    while (n && ((uint8_t)s[n] & 0xC0) == 0x80) n--;
-    s.remove(n);
-    s.trim();
-    if (lcd.textWidth(s + "...", &font) <= width) break;
-  }
-  return s + "...";
 }
 
 static void focusView(const Frame& f) {
@@ -299,6 +334,7 @@ static void statsView(const Frame& f, bool fresh) {
 static void idleClock(const Frame& f) {
   static Text clock(14, 122, 292, 82, 2, CENTER), seconds(222, 192, 77, 45, 2, RIGHT);
   static Text day(22, 168, 196, 19, 6, LEFT), date(22, 192, 196, 18, 6, LEFT);
+  static Text name(22, 30, 170, 22, 7, LEFT), time(196, 30, 103, 18, 6, RIGHT);
   char s[24];
   hhmm(s, f);
   clock.show(s, Digits112);
@@ -308,6 +344,9 @@ static void idleClock(const Frame& f) {
   day.show(f.timeKnown ? DAY[weekday(f.now)] : "", FreeSans12pt7b, MUTED);
   if (f.timeKnown) snprintf(s, sizeof s, "%d %s", f.now.tm_mday, MONTH[f.now.tm_mon]);
   date.show(s, FreeSans12pt7b, MUTED);
+  const Upcoming next(f, Task, 170);
+  name.show(next.name.c_str(), Task, next.color);
+  time.show(next.time, FreeSans12pt7b, MUTED);
 }
 
 // ---- Analog clock
@@ -338,6 +377,9 @@ static Dir markDirection(int i) {
 
 // Distances are in pixels, `half` (half the width) in 1/16 pixel. From == to makes a dot.
 struct Hand { int16_t from, to; uint8_t half; bool round; };
+
+// Clockwise from `a` to `b`. `length` is 3600 for all the way round, and below 1 for nothing.
+struct Arc { Dir a, b; int length; uint32_t color; };
 
 static const int TILE_W = 128, TILE_H = 16;
 
@@ -410,36 +452,45 @@ struct Tile {
     }
   }
 
-  // A band 4 pixels wide, clockwise from `a` to `b`. `length` is 3600 for all the way round.
-  // `across` is its diameter, or 0 to follow the edges of the screen.
-  void arc(const Dir& a, const Dir& b, int length, int across, uint32_t color) const {
+  // Arcs on the same circle, the last on top. `across` is its diameter, or 0 to follow the edges
+  // of the screen. `half` is half the width of the line, which is always 2 along the edges.
+  void arcs(const Arc* list, int n, int across, int half) const {
     int farX = max(abs(x - cx), abs(x + w - cx)), farY = max(abs(y - cy), abs(y + h - cy));
     int nearX = max(0, max(x - cx, cx - x - w)), nearY = max(0, max(y - cy, cy - y - h));
-    int inner = across / 2 - 3, outer = across / 2 + 4;
-    if (length <= 0) return;
+    int inner = across / 2 - half - 1, outer = across / 2 + half + 2;
+    if (n == 0) return;
     if (across ? farX * farX + farY * farY < inner * inner || nearX * nearX + nearY * nearY > outer * outer
                : farX < 156 && farY < 116) return;
     // Close to the band, squares are near enough to distances.
-    const int square = across * across / 4, widest = across * 5 / 2, scale = across ? 16384 / across : 0;
+    const int square = across * across / 4, widest = across * (2 * half + 1) / 2, scale = across ? 16384 / across : 0;
+    const int32_t full = half * 16384 + 8192;
     for (int j = 0; j < h; j++) {
       int dy = y + j - cy;
       if (across && (farX * farX + dy * dy < inner * inner || nearX * nearX + dy * dy > outer * outer)) continue;
       for (int i = 0; i < w; i++) {
         int dx = x + i - cx;
-        int32_t cover = 16384;
+        int32_t band = 16384;
         if (across) {
           int off = abs(dx * dx + dy * dy - square);
           if (off > widest) continue;
-          cover = min<int32_t>(cover, 40960 - off * scale);
+          band = min<int32_t>(band, full - off * scale);
         } else if (abs(2 * dx + 1) < 313 && abs(2 * dy + 1) < 233) continue;
-        if (length < 3600) {
-          int32_t afterA = a.x * dy - a.y * dx, beforeB = b.y * dx - b.x * dy;
-          bool behind = a.x * dx + a.y * dy < 0;  // on the other half of the dial from `a`
-          if (length < 900 && behind) continue;
-          if (length <= 2700 || !behind)
-            cover = min(cover, (length > 1800 ? max(afterA, beforeB) : min(afterA, beforeB)) + 8192);
+        for (const Arc* l = list; l < list + n; l++) {
+          const Dir &a = l->a, &b = l->b;
+          const int length = l->length;
+          int32_t cover = band;
+          if (length <= 0) continue;
+          if (length < 3600) {
+            int32_t afterA = a.x * dy - a.y * dx, beforeB = b.y * dx - b.x * dy;
+            bool behind = a.x * dx + a.y * dy < 0;  // on the other half of the dial from `a`
+            if (length < 450 && behind) continue;
+            // Close to half a turn, both ends are on the same line, so each half looks at its own end.
+            if (length <= 3150 || !behind)
+              cover = min(cover, (length <= 1350 ? min(afterA, beforeB) : length > 2250 ? max(afterA, beforeB) :
+                behind ? beforeB : afterA) + 8192);
+          }
+          if (cover >= 512) blend(px[j * w + i], l->color, cover >> 9);
         }
-        if (cover >= 512) blend(px[j * w + i], color, cover >> 9);
       }
     }
   }
@@ -571,17 +622,48 @@ struct TimerArc {
   }
 };
 
-// Diameters of the two arcs: 0 for along the edges of the screen, and just past the hour hand.
-static const uint8_t RIM_ARC[] = {231, 231, 231, 0}, HOUR_ARC[] = {135, 123, 131, 161};
+// The schedule on the dial: the next 12 hours, and what has passed of the current activity.
+struct Plan {
+  Arc arcs[2 * Schedule::MOST];
+  int n = 0;
 
-static void drawDial(const Tile& t, LGFX_Sprite& box, const Frame& f, const TimerArc& arc, const char* countdown) {
+  // `now` is where the hour hand is, in seconds after midnight.
+  void set(const Frame& f, int now) {
+    const int HALF_DAY = 43200;
+    auto onDial = [](int s) { return direction((s + 86400) % 43200 / 43200.f); };
+    n = 0;
+    // The passed parts go first. What starts in almost 12 hours can lie over them.
+    for (bool passed : {true, false}) {
+      for (int i = 0; i < f.slotCount; i++) {
+        const Slot& s = f.slots[i];
+        int from = s.start * 60, to = s.end * 60 - 150;  // stops early, to leave a gap before the next one
+        uint32_t color = ACTIVITY_COLOR[s.what->color];
+        if (passed) {
+          to = min(to, now);
+          color = dim(color, 40);
+        } else {
+          from = max(from, now);
+          to = min(to, now + HALF_DAY - 300);  // a gap here too, or it would touch the current one
+        }
+        if (from < to) arcs[n++] = {onDial(from), onDial(to), (to - from) / 12, color};
+      }
+    }
+  }
+};
+
+// Diameters of the arcs: 0 for along the edges of the screen, just past the hour hand, and
+// between that one and the marks or numbers.
+static const uint8_t RIM_ARC[] = {231, 231, 231, 0}, HOUR_ARC[] = {135, 123, 131, 161}, PLAN_ARC[] = {175, 141, 175, 181};
+
+static void drawDial(const Tile& t, LGFX_Sprite& box, const Frame& f, const TimerArc& arc, const char* countdown,
+                     const Plan& plan, const Upcoming& next) {
+  t.arcs(plan.arcs, plan.n, PLAN_ARC[f.face], 3);
   if (*countdown) {
-    uint32_t color = f.run == PAUSED ? GREY : accent(f);
-    int rim = RIM_ARC[f.face], inside = HOUR_ARC[f.face];
-    t.arc(arc.minute[0], arc.minute[2], arc.minutesLong, rim, dim(color, 40));
-    t.arc(arc.minute[1], arc.minute[2], arc.minutesLeft, rim, color);
-    t.arc(arc.hour[0], arc.hour[2], arc.hoursLong, inside, dim(color, 40));
-    t.arc(arc.hour[1], arc.hour[2], arc.hoursLeft, inside, color);
+    uint32_t color = f.run == PAUSED ? GREY : accent(f), passed = dim(color, 40);
+    const Arc rim[] = {{arc.minute[0], arc.minute[2], arc.minutesLong, passed}, {arc.minute[1], arc.minute[2], arc.minutesLeft, color}};
+    const Arc inside[] = {{arc.hour[0], arc.hour[2], arc.hoursLong, passed}, {arc.hour[1], arc.hour[2], arc.hoursLeft, color}};
+    t.arcs(rim, 2, RIM_ARC[f.face], 2);
+    t.arcs(inside, 2, HOUR_ARC[f.face], 2);
   }
   drawMarks(t, f.face);
   box.setTextDatum(textdatum_t::baseline_center);
@@ -603,6 +685,15 @@ static void drawDial(const Tile& t, LGFX_Sprite& box, const Frame& f, const Time
     box.setTextColor(f.run == PAUSED ? MUTED : accent(f));
     box.drawString(countdown, t.cx - t.x, 76 - t.y);
   }
+  // The countdown takes the place of the activity.
+  if (!*countdown && *next.time && t.y < 96 && t.y + t.h > 48) {
+    box.setFont(&TaskSmall);
+    box.setTextColor(next.color);
+    box.drawString(next.name.c_str(), t.cx - t.x, 68 - t.y);
+    box.setFont(&FreeSans9pt7b);
+    box.setTextColor(MUTED);
+    box.drawString(next.time, t.cx - t.x, 88 - t.y);
+  }
   if (f.timeKnown && t.y < 184 && t.y + t.h > 160) {
     char s[24];
     snprintf(s, sizeof s, "%s %d %.3s", DAY3[weekday(f.now)], f.now.tm_mday, MONTH[f.now.tm_mon]);
@@ -615,15 +706,24 @@ static void drawDial(const Tile& t, LGFX_Sprite& box, const Frame& f, const Time
 static void analogClock(const Frame& f, bool fresh) {
   static Text day(238, 92, 76, 19, 6, CENTER), number(238, 137, 76, 35, 2, CENTER), month(238, 166, 76, 19, 6, CENTER);
   static Text countdown(238, 214, 76, 18, 2, CENTER);
+  // The name reaches into the empty corner of the dial.
+  static Text name(208, 26, 106, 17, 5, DATE), time(238, 46, 76, 14, 5, CENTER);
   static Memo layout, dial;
   static Dir drawn[3];
   static TimerArc drawnArc;
+  static Plan plan;
   static int drawnStep;
   static uint32_t drawnLeft;
   const bool full = f.face == FULL, timing = f.timeKnown && f.run != READY;
 
   uint32_t key = 1 + f.face * 2 + f.timeKnown + (timing ? 1 + f.phase * 2 + (f.run == PAUSED) : 0) * 16 +
     (full && f.timeKnown ? f.now.tm_yday * 128 : 0);
+  const Upcoming next(f, TaskSmall, 106);
+  for (int i = 0; i < f.slotCount; i++) {
+    const Slot& s = f.slots[i];
+    key = (key ^ ((uint32_t)(uint16_t)s.start << 16 | (uint16_t)s.end)) * 16777619u + s.what->color;
+  }
+  if (f.slotCount) key = hash(next.time, hash(next.name.c_str(), key));
   bool all = !dial.same(key);
   if (!all && !f.timeKnown) return;
 
@@ -633,6 +733,9 @@ static void analogClock(const Frame& f, bool fresh) {
   Dir dirs[3] = {drawn[0], drawn[1], direction((f.now.tm_sec + f.ms / 1000.f) / 60)};
   TimerArc arc = drawnArc;
   if (moved) {
+    // The current activity is redrawn only around the hour hand, which is too little after a jump.
+    if (f.slotCount && abs(step - drawnStep) > 30) all = true;
+    plan.set(f, (f.now.tm_hour * 3600 + f.now.tm_min * 60 + f.now.tm_sec) / 2 * 2);
     if (timing) {
       arc.set(f, step * 2000);
       if (arc.jumped(drawnArc)) all = true;
@@ -648,14 +751,17 @@ static void analogClock(const Frame& f, bool fresh) {
     gen++;
     layout.set(1 + full);
   }
-  if (all) dial.set(key);
+  if (all) {
+    dial.set(key);
+    name.memo.g = 0;
+  }
 
   char s[8] = "";
   if (timing) mmss(s, f.left);
   uint32_t leftNow = (f.left + 999) / 1000;
   bool newLeft = full && timing && leftNow != drawnLeft;
   // Everything that moved, where it was and where it is now
-  struct { Dir d; Hand h; } changes[18];
+  struct { Dir d; Hand h; } changes[20];
   int changed = 0;
   auto change = [&](const Dir& d, const Hand& h) { changes[changed++] = {d, h}; };
   Hand hands[3];
@@ -678,6 +784,12 @@ static void analogClock(const Frame& f, bool fresh) {
     }
   }
 
+  if (f.slotCount && moved) {
+    // The schedule changes at the hour hand. Wide enough for the gap behind it.
+    const int16_t ring = PLAN_ARC[f.face] / 2;
+    for (const Dir& d : {drawn[HOUR_HAND], dirs[HOUR_HAND]}) change(d, {(int16_t)(ring - 4), (int16_t)(ring + 5), 48, false});
+  }
+
   LGFX_Sprite box(out);
   const int left = 0, right = full ? 320 : 237, cx = full ? 160 : 118, cy = 120;
   for (int y = 0; y < 240; y += TILE_H) {
@@ -693,7 +805,7 @@ static void analogClock(const Frame& f, bool fresh) {
         Tile t{x, y, min(TILE_W, hi - x), TILE_H, cx, cy, px.get()};
         box.setBuffer(px.get(), t.w, t.h, 16);
         box.fillScreen(BG);
-        drawDial(t, box, f, arc, s);
+        drawDial(t, box, f, arc, s, plan, next);
         if (f.timeKnown) {
           for (int i = HOUR_HAND; i <= SECOND_HAND; i++) {
             if (at[i].n && at[i].lo[0] < x + t.w && at[i].hi[0] > x)
@@ -712,6 +824,8 @@ static void analogClock(const Frame& f, bool fresh) {
 
   if (full) return;
   countdown.show(s, FreeSansBold12pt7b, f.run == PAUSED ? MUTED : accent(f));
+  name.show(next.name.c_str(), TaskSmall, next.color);
+  time.show(next.time, FreeSans9pt7b, MUTED);
   s[0] = 0;
   day.show(f.timeKnown ? DAY3[weekday(f.now)] : "", FreeSans12pt7b, MUTED);
   if (f.timeKnown) snprintf(s, sizeof s, "%d", f.now.tm_mday);

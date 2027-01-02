@@ -21,6 +21,7 @@ Black areas still glow faintly in a dark room, and power use stays about the sam
 - **Pomodoro timer** that runs on the device, with adjustable focus, break and long break lengths
 - **Five views:** dashboard, focus, weekly stats, clock and analog clock
 - **Four analog clock faces**, with the running timer marked on the dial
+- **Schedule** of daily activities, such as a workout from 17:00 to 18:00, shown on the clocks
 - **Web page** to control the timer, switch views, name the current task and set the screen brightness
 - **Chime on your phone** when focus and break change, also with the phone locked
 - **Weekly history** by day and task, with CSV backup and restore
@@ -72,7 +73,18 @@ The tracker has no speaker, so the web page makes the sound: rising notes when f
 - If you start the timer from another device while the phone is locked, the phone may not notice until you unlock it.
 - If the chime stops coming when the phone is locked, set the browser's battery use to unrestricted in the Android settings.
 
+## Schedule
+
+Add activities under **Schedule** on the web page, each with a name, start and end, days of the week and a colour. Tap one to change or delete it.
+
+- The analog clock marks the next 12 hours as coloured arcs, so a mark at 5 is never both morning and evening. What has passed of the current activity is darker.
+- The dashboard and both clocks name the current activity and when it ends, or else the next one and when it starts.
+- There is room for 12 activities, each from 5 minutes to 12 hours long. An activity can run past midnight, and then belongs to the day it starts on.
+- The schedule is only shown. It does not start the timer or play a sound.
+
 ## Data storage
+
+The schedule and the settings are stored on the device, so every browser shows the same ones.
 
 The full history is kept in the first computer browser that opens the page. Finished sessions wait on the device until that browser has saved them, so the page does not need to stay open. Clearing the browser's site data deletes the history, so download a CSV backup regularly.
 
@@ -82,7 +94,7 @@ The web page has no login. Anyone on the same network can control the tracker.
 
 | Task | Command |
 |---|---|
-| Run the timer tests | `pio test -e native` |
+| Run the timer and schedule tests | `pio test -e native` |
 | Flash the display test build | `pio run -e screens -t upload` |
 | Compare the display with the designs | `python3 tools/compare_screens.py <port> <output folder>` |
 
@@ -94,4 +106,4 @@ The comparison needs Pillow and pyserial. Flash the main firmware again afterwar
 - `images/`: photos
 - `design/`: screen designs and the script that renders them
 - `tools/`: build and test scripts
-- `test/`: timer tests
+- `test/`: timer and schedule tests

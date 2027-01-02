@@ -2,6 +2,7 @@
 #include "display.h"
 #include "history.h"
 #include "pomodoro.h"
+#include "schedule.h"
 #include <time.h>
 
 enum View : uint8_t { DASHBOARD, FOCUS_VIEW, STATS, IDLE_CLOCK, ANALOG };
@@ -20,6 +21,10 @@ struct Frame {
   uint8_t done = 0;
   const char* task = "";
   Week week;
+  Slot slots[Schedule::MOST];  // from scheduleAhead()
+  uint8_t slotCount = 0;
+
+  int minute() const { return now.tm_hour * 60 + now.tm_min; }
 };
 
 // Draws only what changed since the last call.

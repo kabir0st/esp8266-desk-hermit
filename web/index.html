@@ -6,7 +6,7 @@
 <title>ESP8266 Desk Hermit</title>
 <link rel="icon" href="data:,">
 <style>
-:root{--bg:#0e0f12;--panel:#1a1c21;--line:#343943;--bar:#7d828d;--ink:#f2f0ea;--muted:#a0a4ad;--focus:#e2632f;--break:#3987e5;--accent:var(--focus);color-scheme:dark}
+:root{--bg:#0e0f12;--panel:#1a1c21;--line:#343943;--bar:#7d828d;--ink:#f2f0ea;--muted:#a0a4ad;--focus:#e2632f;--break:#3987e5;--accent:var(--focus);--c0:#199e70;--c1:#d6b52b;--c2:#9085e9;--c3:#f09cc0;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,"Liberation Sans",Arial,sans-serif;padding:20px 20px 40px;max-width:480px;margin:auto}
@@ -36,12 +36,33 @@ button:disabled{cursor:default;opacity:.45}
 .views svg{display:block;width:100%;height:auto;border-radius:8px;background:var(--panel);margin-bottom:6px;border:2px solid transparent}
 .views [aria-pressed=true]{color:var(--ink);font-weight:600}
 .views [aria-pressed=true] svg{border-color:var(--ink)}
-input[type=text]{width:100%;height:50px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px}
+input[type=text],input[type=time]{width:100%;height:50px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px}
 .row{display:flex;align-items:center;justify-content:space-between;height:52px;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .step{display:flex;align-items:center;gap:4px}
 .step button{width:44px;height:44px;border-radius:10px;background:var(--panel);font-size:20px;line-height:1}
 .step b{min-width:68px;text-align:center;font-variant-numeric:tabular-nums}
+.plan{width:100%;height:auto;min-height:60px;padding:8px 0;gap:12px;background:none;border-radius:0;text-align:left}
+.plan i,#colors button::before{flex:none;width:6px;height:36px;border-radius:3px;background:var(--c)}
+.plan span{flex:1;min-width:0;overflow-wrap:anywhere}
+.plan small{display:block;font-size:14px;color:var(--muted)}
+.plan b{font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+#edit{background:var(--panel);border-radius:12px;padding:16px 14px;margin-top:10px;display:grid;gap:14px}
+#edit label,#edit legend{font-size:14px;color:var(--muted);padding:0}
+#edit input{display:block;margin-top:6px;background:var(--bg);color:var(--ink);font-size:16px}
+#edit fieldset{border:0;padding:0;min-width:0}
+#edit fieldset div{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:6px}
+#edit .times{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#edit .act{margin-top:0}
+#edit .act button,#edit fieldset button{background:var(--bg)}
+#edit .act .main{background:var(--ink)}
+#edit fieldset button{height:44px;border-radius:10px;font-size:14px;padding:0;color:var(--muted)}
+#edit #days [aria-pressed=true]{background:var(--ink);color:#0e0f12;font-weight:600}
+#edit #colors{grid-template-columns:repeat(4,1fr)}
+#colors button{display:flex;align-items:center;justify-content:center;border:2px solid transparent}
+#colors button::before{content:"";width:28px;height:12px;border-radius:6px}
+#colors [aria-pressed=true]{border-color:var(--ink)}
+#planerror{font-size:15px}
 .bright{display:grid;grid-template-columns:auto 1fr 48px;align-items:center;gap:14px;margin-top:18px;font-size:15px}
 .bright label{font-weight:600}
 .bright input{width:100%;height:44px;margin:0;accent-color:var(--ink);cursor:pointer}
@@ -116,6 +137,19 @@ td.t{color:var(--muted);white-space:nowrap;padding-right:16px;width:1%}
 <input type="text" id="task" maxlength="40" list="tasks" autocomplete="off" placeholder="What are you focusing on?">
 <datalist id="tasks"></datalist>
 
+<h2>Schedule</h2>
+<div id="plan"></div>
+<p class="empty" id="noplan" hidden>Set times for things like a workout or cooking, and see them on the clock.</p>
+<button class="link" id="addplan" disabled>Add an activity</button>
+<form id="edit" hidden>
+<label>Activity<input type="text" id="what" maxlength="24" autocomplete="off" placeholder="Workout"></label>
+<div class="times"><label>From<input type="time" id="from" required></label><label>To<input type="time" id="to" required></label></div>
+<fieldset><legend>Days</legend><div id="days"></div></fieldset>
+<fieldset><legend>Colour</legend><div id="colors"></div></fieldset>
+<p id="planerror" role="alert" hidden></p>
+<div class="act"><button class="main">Save</button><button type="button" id="cancel">Cancel</button><button type="button" id="remove">Delete</button></div>
+</form>
+
 <h2>Lengths</h2>
 <div id="lengths">
 <div class="row"><span>Focus</span><span class="step"><button data-len="0" data-dir="-1" aria-label="Shorter focus">&minus;</button><b></b><button data-len="0" data-dir="1" aria-label="Longer focus">+</button></span></div>
@@ -149,6 +183,7 @@ const $ = id => document.getElementById(id);
 const KEY = 'focus.sessions', ME = 'focus.id', SOUND = 'focus.sound';
 const NAMES = {focus: 'Focus', break: 'Break', long: 'Long break'};
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+const LONG_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 let me = localStorage.getItem(ME);
 if (!me) {
@@ -261,6 +296,7 @@ async function poll() {
     try {
       accept(await api('/api/state?me=' + me));
       $('offline').hidden = true;
+      if (st.schedule !== planVersion) await loadPlan();
       await sync();
     } catch (e) {
       if (!e.refused) $('offline').hidden = false;
@@ -326,6 +362,80 @@ function keepAwake() {
       sounds.hold.play().catch(e => { if (e.name === 'NotAllowedError') { stopped = true; keepAwake(); } });
   }
   $('muted').hidden = !stopped;
+}
+
+// ---- Schedule: [start, end, days, colour, name], with times in minutes after midnight. Kept on the tracker.
+
+const COLORS = ['Green', 'Yellow', 'Purple', 'Pink'];
+let plan = [], planVersion = null, editing = null;  // the activity in the form, as text, or '' for a new one
+
+async function loadPlan() {
+  const version = st.schedule;
+  plan = await api('/api/schedule');
+  planVersion = version;
+  renderPlan();
+}
+
+const clockTime = m => `${two(Math.floor(m / 60))}:${two(m % 60)}`;
+const minuteOf = id => { const [h, m] = $(id).value.split(':'); return h * 60 + +m; };
+const daysText = d => ({127: 'Every day', 31: 'Weekdays', 96: 'Weekends'})[d] || DAYS.filter((_, i) => d >> i & 1).join(' ');
+const pressed = id => [...$(id).children].map(b => b.getAttribute('aria-pressed') === 'true');
+
+function renderPlan() {
+  $('plan').replaceChildren(...plan.map(a => {
+    const b = document.createElement('button'), mark = document.createElement('i'), name = document.createElement('span'), time = document.createElement('b');
+    b.className = 'row plan';
+    mark.style.setProperty('--c', `var(--c${a[3]})`);
+    name.append(a[4], Object.assign(document.createElement('small'), {textContent: daysText(a[2])}));
+    time.textContent = `${clockTime(a[0])}–${clockTime(a[1])}`;
+    b.append(mark, name, time);
+    b.onclick = () => openPlan(a);
+    return b;
+  }));
+  $('noplan').hidden = !!plan.length;
+  $('addplan').hidden = editing !== null;
+  $('addplan').disabled = planVersion === null || plan.length >= 12;
+}
+
+function openPlan(a) {
+  editing = a ? String(a) : '';
+  const hour = (new Date().getHours() + 1) % 24, used = plan.map(p => p[3]);
+  const [start, end, days, color, name] = a ||
+    [hour * 60, (hour + 1) % 24 * 60, 127, Math.max(0, COLORS.findIndex((_, i) => !used.includes(i))), ''];
+  $('what').value = name;
+  $('from').value = clockTime(start);
+  $('to').value = clockTime(end);
+  [...$('days').children].forEach((b, i) => b.setAttribute('aria-pressed', !!(days >> i & 1)));
+  [...$('colors').children].forEach((b, i) => b.setAttribute('aria-pressed', i === color));
+  $('remove').hidden = !a;
+  planProblem('');
+  $('edit').hidden = false;
+  renderPlan();
+  $('edit').scrollIntoView({block: 'nearest'});
+  if (!a) $('what').focus();
+}
+
+function closePlan() {
+  editing = null;
+  $('edit').hidden = true;
+  renderPlan();
+}
+
+function planProblem(text) { $('planerror').textContent = text; $('planerror').hidden = !text; }
+
+// Replaces the activity in the form with the given ones: one to save it, none to delete it.
+async function savePlan(...changed) {
+  const list = plan.filter(a => String(a) !== editing).concat(changed).sort((a, b) => a[0] - b[0]);
+  const buttons = $('edit').querySelectorAll('.act button');
+  buttons.forEach(b => b.disabled = true);
+  try {
+    accept(await api('/api/schedule', {version: planVersion, list: list.map(a => a.join('\t') + '\n').join('')}));
+    closePlan();
+    await loadPlan();
+  } catch (e) {
+    planProblem(e.refused ? e.message + '.' : "That didn't reach the tracker. Try again.");
+  }
+  buttons.forEach(b => b.disabled = false);
 }
 
 // ---- Drawing the page
@@ -508,6 +618,25 @@ $('lengths').onclick = e => {
 };
 $('task').onchange = () => send('/api/settings', {task: $('task').value});
 $('task').onkeydown = e => { if (e.key === 'Enter') $('task').blur(); };
+$('days').append(...DAYS.map((d, i) => Object.assign(document.createElement('button'), {type: 'button', textContent: d, ariaLabel: LONG_DAYS[i]})));
+$('colors').append(...COLORS.map((c, i) => {
+  const b = Object.assign(document.createElement('button'), {type: 'button', ariaLabel: c});
+  b.style.setProperty('--c', `var(--c${i})`);
+  return b;
+}));
+$('days').onclick = e => { const b = e.target.closest('button'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); };
+$('colors').onclick = e => {
+  const b = e.target.closest('button');
+  if (b) for (const c of $('colors').children) c.setAttribute('aria-pressed', c === b);
+};
+$('addplan').onclick = () => openPlan();
+$('cancel').onclick = closePlan;
+$('remove').onclick = () => savePlan();
+$('edit').onsubmit = e => {
+  e.preventDefault();
+  const days = pressed('days').reduce((sum, on, i) => sum + (on << i), 0);
+  savePlan([minuteOf('from'), minuteOf('to'), days, pressed('colors').indexOf(true), $('what').value.trim()]);
+};
 $('flip').onclick = () => { if (st) send('/api/settings', {flip: st.flip ? 0 : 1}); };
 $('bright').onpointerdown = () => { held = true; };
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { held = false; });

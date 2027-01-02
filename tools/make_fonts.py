@@ -47,5 +47,7 @@ OUT.write_text(
     + font("Digits60", 60, 0x2D, 0x3A, "0123456789:-")
     + font("Digits112", 112, 0x2D, 0x3A, "0123456789:-")
     # Same size as FreeSansBold12, but with accented letters for task names.
-    + font("Task", 24, 0x20, 0xFF))
+    + font("Task", 24, 0x20, 0xFF)
+    # The same for FreeSansBold9, for the names of activities.
+    + font("TaskSmall", 18, 0x20, 0xFF))
 print(f"{OUT}: {OUT.stat().st_size} bytes")

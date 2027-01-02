@@ -99,6 +99,26 @@ void loop() {
   t = p;
   t.face = MINIMAL;
   print("analog-paused", ANALOG, t);
+  static Schedule s;
+  scheduleParse("840\t900\t127\t1\tRead\n1020\t1080\t127\t0\tWorkout\n1140\t1200\t127\t3\tCook dinner\n"
+    "1380\t420\t127\t2\tSleep\n", s);
+  // At 16:32, so the next one is the workout
+  Frame e = r;
+  e.now.tm_hour = 16;
+  e.slotCount = scheduleAhead(s, 3, e.minute(), e.slots);
+  print("dashboard-schedule", DASHBOARD, e);
+  print("idle-schedule", IDLE_CLOCK, e);
+  static const char* const PLAN[] = {"schedule-classic", "schedule-numbers", "schedule-minimal", "schedule-full"};
+  for (int i = 0; i < 4; i++) {
+    e.face = (Face)i;
+    print(PLAN[i], ANALOG, e);
+  }
+  // While cooking, with the timer on
+  t = f;
+  t.now.tm_hour = 19;
+  t.slotCount = scheduleAhead(s, 3, t.minute(), t.slots);
+  print("schedule-focus", ANALOG, t);
+  print("dashboard-schedule-now", DASHBOARD, t);
   print("wifi-connecting", [] { viewsMessage("Connecting to Wi-Fi..."); });
   print("wifi-setup", [] { viewsWifiSetup("Focus-Setup", "12345678"); });
   print("address", [] { viewsMessage("Open on your computer", "http://focus.local", "or http://192.168.1.50"); });

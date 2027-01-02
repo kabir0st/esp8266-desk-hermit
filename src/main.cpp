@@ -113,6 +113,7 @@ static void drawScreen() {
   f.done = timer.done();
   f.task = settings.task.c_str();
   f.week = historyWeek();
+  if (f.timeKnown) f.slotCount = scheduleAhead(schedule, weekday(f.now), f.minute(), f.slots);
   viewsDraw((View)settings.view, f);
 }
 

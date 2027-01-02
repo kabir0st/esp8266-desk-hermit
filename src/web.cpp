@@ -28,11 +28,12 @@ static void sendState() {
   char s[512];
   snprintf(s, sizeof s,
     "{\"phase\":\"%s\",\"run\":\"%s\",\"left\":%u,\"total\":%u,\"done\":%u,\"view\":\"%s\",\"face\":\"%s\",\"flip\":%s,\"brightness\":%u,"
-    "\"minutes\":[%u,%u,%u],\"pending\":%u,\"saveFailed\":%s,\"owned\":%s,\"mine\":%s,\"time\":%lu,",
+    "\"minutes\":[%u,%u,%u],\"pending\":%u,\"saveFailed\":%s,\"owned\":%s,\"mine\":%s,\"time\":%lu,\"schedule\":%u,",
     PHASES[timer->phase()], RUNS[timer->run()], (unsigned)timer->left(now), (unsigned)timer->total(),
     timer->done(), VIEWS[settings.view], FACES[settings.face], settings.flip ? "true" : "false", settings.brightness,
     settings.minutes[0], settings.minutes[1], settings.minutes[2], historyPending(), saveFailed ? "true" : "false",
-    settings.owner.length() ? "true" : "false", isOwner() ? "true" : "false", (unsigned long)time(nullptr));
+    settings.owner.length() ? "true" : "false", isOwner() ? "true" : "false", (unsigned long)time(nullptr),
+    (unsigned)scheduleVersion);
   String json = s;
   json += "\"task\":\"" + jsonEscape(settings.task.c_str()) + "\",\"ownerHost\":\"" +
     jsonEscape(settings.ownerHost.c_str()) + "\",\"week\":{\"monday\":\"" + w.monday + "\",\"minutes\":[";
@@ -102,6 +103,26 @@ static void postSettings() {
   sendState();
 }
 
+static void getSchedule() {
+  String json = "[";
+  for (int i = 0; i < schedule.count; i++) {
+    const Activity& a = schedule.list[i];
+    json += String(i ? ",[" : "[") + a.start + "," + a.end + "," + a.days + "," + a.color + ",\"" + jsonEscape(a.name) + "\"]";
+  }
+  server.sendHeader(F("Cache-Control"), F("no-store"));
+  server.send(200, "application/json", json + "]");
+}
+
+static void postSchedule() {
+  if (!server.hasArg("list")) return bad("Missing list");
+  // The page sends the whole schedule, so it must have seen the latest one.
+  if (strtoul(server.arg("version").c_str(), nullptr, 10) != scheduleVersion)
+    return bad("The schedule was changed on another device. Try again");
+  const char* problem = scheduleSave(server.arg("list"));
+  if (problem) return bad(problem);
+  sendState();
+}
+
 static void postOwner() {
   if (server.hasArg("release")) {
     if (!isOwner()) return bad("Not the history browser");
@@ -149,6 +170,8 @@ void webBegin(Pomodoro& t) {
   server.on("/api/timer", HTTP_POST, postTimer);
   server.on("/api/view", HTTP_POST, postView);
   server.on("/api/settings", HTTP_POST, postSettings);
+  server.on("/api/schedule", HTTP_GET, getSchedule);
+  server.on("/api/schedule", HTTP_POST, postSchedule);
   server.on("/api/owner", HTTP_POST, postOwner);
   server.on("/api/sessions", HTTP_GET, getSessions);
   server.on("/api/ack", HTTP_POST, postAck);

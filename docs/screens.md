@@ -1,8 +1,8 @@
 # Screens
 
-Every screen of the tracker and its web page. The device screens are what the ESP8266 draws, captured by the display test build. All tasks, times, passwords and addresses are samples.
+Every screen of the tracker and its web page. The device screens come from the display test build. All tasks, times, passwords and addresses are samples.
 
-[Dashboard](#dashboard) · [Focus](#focus) · [Stats](#stats) · [Clock](#clock) · [Analog clock](#analog-clock) · [Brightness](#brightness) · [Start-up](#start-up) · [Web page](#web-page)
+[Dashboard](#dashboard) · [Focus](#focus) · [Stats](#stats) · [Clock](#clock) · [Analog clock](#analog-clock) · [Schedule](#schedule) · [Brightness](#brightness) · [Start-up](#start-up) · [Web page](#web-page)
 
 ## Dashboard
 
@@ -56,6 +56,22 @@ While the timer is in use, two arcs mark the time from its start to its end: one
 | **Paused** | **Focus, full face** |
 | ![Grey arcs with the timer paused](images/analog-paused.png) | ![Orange arc along the edges of the screen](images/analog-full-focus.png) |
 
+## Schedule
+
+Activities from the web page, here at 16:32. The analog clock marks the next 12 hours, with a small gap at the hour hand where they begin and end. The next activity is shown by name.
+
+| Classic | Numbers |
+|---|---|
+| ![Arcs for a workout from 5 to 6, cooking from 7 to 8 and sleep from 11](images/schedule-classic.png) | ![The same arcs inside the numbers](images/schedule-numbers.png) |
+| **Minimal** | **Full** |
+| ![The same arcs inside the dots](images/schedule-minimal.png) | ![The same arcs, with the next activity above the centre](images/schedule-full.png) |
+| **Dashboard** | **Clock** |
+| ![Dashboard with the next activity below the date](images/dashboard-schedule.png) | ![Large clock with the next activity above it](images/clock-schedule.png) |
+
+Once an activity has started, its end is shown instead, and the part that has passed is darker. On the full face the timer's countdown takes the place of the name.
+
+<img src="images/schedule-focus.png" width="480" alt="Cooking until 20:00 with half of it passed, and the timer running">
+
 ## Brightness
 
 Set from the web page, from 20% to 100%. The [main README](../README.md#brightness-without-a-backlight-pin) explains how it works.
@@ -83,3 +99,7 @@ On a computer, with the weekly history:
 On a phone, as a remote control:
 
 <img src="images/web-page-phone.png" width="320" alt="Timer controls in a phone browser">
+
+Adding or changing an activity:
+
+<img src="images/web-page-schedule.png" width="320" alt="List of activities, and a form with a name, times, days and colour">

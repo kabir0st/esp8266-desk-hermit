@@ -17,6 +17,11 @@ inline tm addDays(tm t, int days) {
   return t;
 }
 
+inline uint32_t hash(const char* s, uint32_t h = 2166136261u) {
+  while (*s) h = (h ^ (uint8_t)*s++) * 16777619u;
+  return h;
+}
+
 String jsonEscape(const char* s);
 // Removes control characters and cuts to `maxBytes` without splitting a letter.
 String cleanText(const String& s, size_t maxBytes);
